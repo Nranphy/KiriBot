@@ -1,0 +1,17 @@
+services:
+  manager:
+    build: .
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      KIRIBOT_HOST: 0.0.0.0
+      KIRIBOT_PORT: "8000"
+    ports:
+      - "${KIRIBOT_PUBLISH_HOST:-127.0.0.1}:${KIRIBOT_PORT:-8000}:8000"
+    volumes:
+      - /opt/kiribot/config:/app/config
+      - /opt/kiribot/instances:/app/instances
+      - /opt/kiribot/data:/app/data
