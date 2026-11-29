@@ -21,12 +21,12 @@ def test_instance_ignores_dotenv(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(
-        "KIRIBOT_INSTANCE_GATEWAY_URL=ws://from-dotenv\n"
-        "KIRIBOT_INSTANCE_GATEWAY_TOKEN=from-dotenv\n",
+        "GATEWAY_URL=ws://from-dotenv\n"
+        "GATEWAY_TOKEN=from-dotenv\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("KIRIBOT_INSTANCE_GATEWAY_URL", "ws://from-manager")
-    monkeypatch.setenv("KIRIBOT_INSTANCE_GATEWAY_TOKEN", "from-manager")
+    monkeypatch.setenv("GATEWAY_URL", "ws://from-manager")
+    monkeypatch.setenv("GATEWAY_TOKEN", "from-manager")
 
     settings = InstanceSettings()  # pyright: ignore[reportCallIssue]
 

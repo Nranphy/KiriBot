@@ -64,11 +64,11 @@ def create_service(tmp_path: Path) -> tuple[InstanceService, FakeProcessClient]:
                     "connection": "napcat-1",
                     "auto_start": False,
                     "env": {
-                        "KIRIBOT_INSTANCE_GATEWAY_URL": "{{{connection:onebot_v11,napcat-1,url}}}",
-                        "KIRIBOT_INSTANCE_GATEWAY_TOKEN": "{{{connection:onebot_v11,napcat-1,token}}}",
-                        "KIRIBOT_INSTANCE_PORT": "{{{instance:port}}}",
-                        "KIRIBOT_INSTANCE_MANAGER_URL": "{{{instance:manager_url}}}",
-                        "KIRIBOT_INSTANCE_MANAGER_TOKEN": "{{{instance:manager_token}}}",
+                        "GATEWAY_URL": "{{{connection:onebot_v11,napcat-1,url}}}",
+                        "GATEWAY_TOKEN": "{{{connection:onebot_v11,napcat-1,token}}}",
+                        "PORT": "{{{instance:port}}}",
+                        "MANAGER_URL": "{{{instance:manager_url}}}",
+                        "MANAGER_TOKEN": "{{{instance:manager_token}}}",
                     },
                 }
             }
@@ -111,14 +111,14 @@ async def test_manager_starts_instance_with_gateway_environment(tmp_path: Path) 
         tmp_path / "instances" / "echo-instance",
         {
             **{k: v for k, v in os.environ.items() if k != "KIRIBOT_ADMIN_TOKEN"},
-            "KIRIBOT_INSTANCE_GATEWAY_URL": (
+            "GATEWAY_URL": (
                 "ws://127.0.0.1:8000/gateway/internal/"
                 "echo-instance/napcat-1/onebot/v11/ws"
             ),
-            "KIRIBOT_INSTANCE_GATEWAY_TOKEN": "runtime-secret",
-            "KIRIBOT_INSTANCE_PORT": "18080",
-            "KIRIBOT_INSTANCE_MANAGER_URL": "http://127.0.0.1:8000",
-            "KIRIBOT_INSTANCE_MANAGER_TOKEN": service._tokens["echo-instance"],
+            "GATEWAY_TOKEN": "runtime-secret",
+            "PORT": "18080",
+            "MANAGER_URL": "http://127.0.0.1:8000",
+            "MANAGER_TOKEN": service._tokens["echo-instance"],
         },
     )
 

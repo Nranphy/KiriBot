@@ -12,7 +12,6 @@ class InstanceSettings(BaseSettings):
     """读取由 Manager 启动子进程时注入的 Instance 配置"""
 
     model_config = SettingsConfigDict(
-        env_prefix='KIRIBOT_INSTANCE_',
         extra='ignore',
     )
 
