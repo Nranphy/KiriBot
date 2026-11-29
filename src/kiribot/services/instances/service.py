@@ -5,15 +5,18 @@ import secrets
 import socket
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from kiribot.clients.process import ProcessClient
 from kiribot.infra.network import gateway_url_host
 from kiribot.models.gateway import GatewayConfig
 from kiribot.models.instances import (
-    InstancesConfig,
     InstanceConfig,
+    InstancesConfig,
     InstanceStatus,
 )
+
+from .environment import EnvironmentConfigError, InstanceEnvironment
 
 
 class InstanceNotFoundError(KeyError):
@@ -44,7 +47,9 @@ class InstanceService:
         gateway_port: int,
         process_client: ProcessClient | None = None,
         port_allocator: Callable[[], int] | None = None,
+        config_path: Path | None = None,
     ) -> None:
+        self.config_path = config_path
         self.config = config
         self.gateway_config = gateway_config
         self.gateway_token = gateway_token
@@ -82,6 +87,7 @@ class InstanceService:
             gateway_port,
             process_client,
             port_allocator,
+            path.resolve(),
         )
 
     def list(self) -> list[InstanceStatus]:
@@ -142,6 +148,47 @@ class InstanceService:
         except KeyError as error:
             raise InstanceNotFoundError(instance_id) from error
 
+    def _environment(self, instance_id: str) -> InstanceEnvironment:
+        """为指定 Instance 创建占位符解析上下文，端口与实例令牌在启动时填入"""
+        instance = self._get_config(instance_id)
+        return InstanceEnvironment(
+            instance.connection,
+            self._gateway_url(instance_id, instance),
+            self.gateway_token,
+            f'http://{self.gateway_host}:{self.gateway_port}',
+        )
+
+    def get_environment(self, instance_id: str) -> dict[str, str]:
+        """返回实例环境配置的副本，保留原始占位符"""
+        return self._get_config(instance_id).env.copy()
+
+    def preview_environment(self, instance_id: str, method: str, args: list[str]) -> str | None:
+        """使用指定实例的上下文预览单个占位符，启动时生成的值返回 None"""
+        return self._environment(instance_id).resolve(method, args)
+
+    async def replace_environment(self, instance_id: str, env: dict[str, str]) -> None:
+        """校验并全量替换指定实例的环境配置，原子写回文件后更新内存，供下次启动使用"""
+        async with self._lock:
+            instance = self._get_config(instance_id)
+            self._environment(instance_id).build(env)
+            path = self.config_path
+            if path is None:
+                raise RuntimeError('Instance 配置文件路径未设置')
+            config = InstancesConfig.model_validate_json(path.read_bytes())
+            if instance_id not in config.instances:
+                raise InstanceNotFoundError(instance_id)
+            config.instances[instance_id].env = env
+            temporary = None
+            try:
+                with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as stream:
+                    temporary = Path(stream.name)
+                    stream.write(config.model_dump_json(indent=2, exclude_unset=True) + '\n')
+                temporary.replace(path)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+            instance.env = env.copy()
+
     def authenticate_instance(self, token: str) -> str | None:
         """仅接受仍在运行的 Instance 凭据，停止或重启即撤销旧凭据"""
         for instance_id, expected in list(self._tokens.items()):
@@ -150,18 +197,19 @@ class InstanceService:
         return None
 
     async def _start_unlocked(self, instance_id: str) -> InstanceStatus:
+        """在持有生命周期锁时分配启动参数、构造环境并启动 Instance"""
         current = self.get(instance_id)
         if current.running:
             raise InstanceAlreadyRunningError(instance_id)
         instance = self._get_config(instance_id)
         token = secrets.token_urlsafe(32)
-        environment = {
-            'KIRIBOT_INSTANCE_GATEWAY_URL': self._gateway_url(instance_id, instance),
-            'KIRIBOT_INSTANCE_GATEWAY_TOKEN': self.gateway_token,
-            'KIRIBOT_INSTANCE_PORT': str(self._port_allocator()),
-            "KIRIBOT_INSTANCE_MANAGER_URL": f"http://{self.gateway_host}:{self.gateway_port}",
-            "KIRIBOT_INSTANCE_MANAGER_TOKEN": token,
-        }
+        context = self._environment(instance_id)
+        context.port = str(self._port_allocator())
+        context.manager_token = token
+        try:
+            environment = context.build(instance.env)
+        except EnvironmentConfigError as error:
+            raise EnvironmentConfigError(f'{instance_id}: {error}') from error
         process = await self.process_client.start(
             instance.command,
             self._instance_directory(instance_id),

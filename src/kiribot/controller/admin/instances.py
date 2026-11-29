@@ -24,6 +24,7 @@ from kiribot.services.instances import (
     InstanceService,
     get_instance_service,
 )
+from kiribot.services.instances.environment import EnvironmentConfigError
 
 router = APIRouter()
 
@@ -34,6 +35,63 @@ class InstanceRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     instance_id: str = Field(min_length=1)
+
+
+class EnvironmentRequest(InstanceRequest):
+    """指定实例的完整环境配置，空字典表示清空该实例的覆盖项"""
+
+    env: dict[str, str]
+
+
+class PreviewRequest(InstanceRequest):
+    """预览单个占位符所需的实例 ID、方法名和参数"""
+
+    method: str
+    args: list[str]
+
+
+@router.post('/instances/env/get')
+async def get_environment(
+    request: InstanceRequest,
+    service: Annotated[InstanceService, Depends(get_instance_service)],
+) -> EnvironmentRequest:
+    """读取指定实例配置的环境变量及原始占位符"""
+    try:
+        return EnvironmentRequest(instance_id=request.instance_id, env=service.get_environment(request.instance_id))
+    except InstanceNotFoundError as error:
+        raise HTTPException(404, 'Instance 不存在') from error
+
+
+@router.post('/instances/env/update')
+async def update_environment(
+    request: EnvironmentRequest,
+    service: Annotated[InstanceService, Depends(get_instance_service)],
+) -> EnvironmentRequest:
+    """保存完整的实例环境配置，省略的键会从配置中移除"""
+    try:
+        await service.replace_environment(request.instance_id, request.env)
+    except InstanceNotFoundError as error:
+        raise HTTPException(404, 'Instance 不存在') from error
+    except EnvironmentConfigError as error:
+        raise HTTPException(422, str(error)) from error
+    return request
+
+
+@router.post('/instances/env/preview')
+async def preview_environment(
+    request: PreviewRequest,
+    service: Annotated[InstanceService, Depends(get_instance_service)],
+) -> dict[str, str | None]:
+    """预览尚未保存的占位符，对启动时才生成的值返回 generated_at_start 状态"""
+    try:
+        value = service.preview_environment(request.instance_id, request.method, request.args)
+    except InstanceNotFoundError as error:
+        raise HTTPException(404, 'Instance 不存在') from error
+    except EnvironmentConfigError as error:
+        raise HTTPException(422, str(error)) from error
+    if value is None:
+        return {'value': None, 'status': 'generated_at_start'}
+    return {'value': value}
 
 
 @router.post('/instances/list', response_model=list[InstanceStatus])
@@ -61,6 +119,8 @@ async def start_instance(
 ) -> InstanceStatus:
     try:
         return await service.start_instance(request.instance_id)
+    except EnvironmentConfigError as error:
+        raise HTTPException(422, str(error)) from error
     except InstanceNotFoundError as error:
         raise HTTPException(status_code=404, detail='Instance 不存在') from error
     except InstanceAlreadyRunningError as error:
@@ -87,6 +147,8 @@ async def restart_instance(
 ) -> InstanceStatus:
     try:
         return await service.restart_instance(request.instance_id)
+    except EnvironmentConfigError as error:
+        raise HTTPException(422, str(error)) from error
     except InstanceNotFoundError as error:
         raise HTTPException(status_code=404, detail='Instance 不存在') from error
     except InstanceNotRunningError as error:

@@ -4,7 +4,14 @@
       "name": "默认实例",
       "command": ["uv", "run", "--locked", "python", "src/main.py"],
       "connection": "napcat",
-      "auto_start": true
+      "auto_start": true,
+      "env": {
+        "KIRIBOT_INSTANCE_GATEWAY_URL": "{{{connection:onebot_v11,napcat,url}}}",
+        "KIRIBOT_INSTANCE_GATEWAY_TOKEN": "{{{connection:onebot_v11,napcat,token}}}",
+        "KIRIBOT_INSTANCE_PORT": "{{{instance:port}}}",
+        "KIRIBOT_INSTANCE_MANAGER_URL": "{{{instance:manager_url}}}",
+        "KIRIBOT_INSTANCE_MANAGER_TOKEN": "{{{instance:manager_token}}}"
+      }
     }
   }
 }

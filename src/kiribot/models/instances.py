@@ -14,6 +14,7 @@ class InstanceConfig(BaseModel):
     command: list[str] = Field(min_length=1)
     connection: str = Field(min_length=1)
     auto_start: bool = True
+    env: dict[str, str] = Field(default_factory=dict)
 
 
 class InstancesConfig(BaseModel):

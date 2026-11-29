@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -62,6 +63,13 @@ def create_service(tmp_path: Path) -> tuple[InstanceService, FakeProcessClient]:
                     "command": ["uv", "run", "python", "src/main.py"],
                     "connection": "napcat-1",
                     "auto_start": False,
+                    "env": {
+                        "KIRIBOT_INSTANCE_GATEWAY_URL": "{{{connection:onebot_v11,napcat-1,url}}}",
+                        "KIRIBOT_INSTANCE_GATEWAY_TOKEN": "{{{connection:onebot_v11,napcat-1,token}}}",
+                        "KIRIBOT_INSTANCE_PORT": "{{{instance:port}}}",
+                        "KIRIBOT_INSTANCE_MANAGER_URL": "{{{instance:manager_url}}}",
+                        "KIRIBOT_INSTANCE_MANAGER_TOKEN": "{{{instance:manager_token}}}",
+                    },
                 }
             }
         }
@@ -102,6 +110,7 @@ async def test_manager_starts_instance_with_gateway_environment(tmp_path: Path) 
         ["uv", "run", "python", "src/main.py"],
         tmp_path / "instances" / "echo-instance",
         {
+            **{k: v for k, v in os.environ.items() if k != "KIRIBOT_ADMIN_TOKEN"},
             "KIRIBOT_INSTANCE_GATEWAY_URL": (
                 "ws://127.0.0.1:8000/gateway/internal/"
                 "echo-instance/napcat-1/onebot/v11/ws"
@@ -220,3 +229,75 @@ def test_instance_status_and_lifecycle_routes(
     assert restart_stopped.status_code == 409
     assert restart_stopped.json() == {"detail": "Instance 未运行"}
     assert process_client.start_mock.await_count == 2
+
+
+def test_environment_management(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setenv("KIRI_SOURCE", "manager")
+    service, processes = create_service(tmp_path)
+    path = tmp_path / "instances.json"
+    path.write_text(service.config.model_dump_json(), encoding="utf-8")
+    service.config_path = path
+    app = create_app()
+    app.dependency_overrides[get_instance_service] = lambda: service
+    body = {"instance_id": "echo-instance"}
+    env = {
+        "KIRI_SOURCE": "override",
+        "COPY": "{{{env:KIRI_SOURCE}}}",
+        "CaseKey": "one",
+        "CASEKEY": "two",
+    }
+    with TestClient(
+        app, headers={"Authorization": "Bearer test-admin-token"}
+    ) as client:
+
+        def preview(method: str, *args: str):
+            return client.post(
+                "/instances/env/preview", json={**body, "method": method, "args": args}
+            )
+
+        assert preview("env", "KIRI_SOURCE").json() == {"value": "manager"}
+        assert preview("env", "KIRIBOT_ADMIN_TOKEN").status_code == 422
+        assert preview("instance", "port").json() == {
+            "status": "generated_at_start",
+            "value": None,
+        }
+        assert (
+            client.post("/instances/env/update", json={**body, "env": env}).status_code
+            == 200
+        )
+        assert client.post("/instances/env/get", json=body).json() == {
+            **body,
+            "env": env,
+        }
+        assert (
+            InstancesConfig.model_validate_json(path.read_bytes())
+            .instances["echo-instance"]
+            .env
+            == env
+        )
+        assert client.post("/instances/start", json=body).status_code == 200
+        launch = processes.start_mock.await_args
+        assert launch is not None
+        child_env = launch.args[2]
+        assert child_env["KIRI_SOURCE"] == "override"
+        assert child_env["COPY"] == "manager"
+        assert child_env["CASEKEY"] == "two"
+        if os.name == "nt":
+            assert "CaseKey" not in child_env
+        else:
+            assert child_env["CaseKey"] == "one"
+        assert "KIRIBOT_ADMIN_TOKEN" not in child_env
+        assert client.post("/instances/env/update", json=body).status_code == 422
+        assert (
+            client.post("/instances/env/update", json={**body, "env": {}}).status_code
+            == 200
+        )
+        assert (
+            InstancesConfig.model_validate_json(path.read_bytes())
+            .instances["echo-instance"]
+            .env
+            == {}
+        )

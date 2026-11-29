@@ -8,13 +8,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 
-def _build_instance_environment() -> dict[str, str]:
-    """复制 Instance 可继承的环境变量并移除管理凭据"""
-    environment = os.environ.copy()
-    environment.pop("KIRIBOT_ADMIN_TOKEN", None)
-    return environment
-
-
 class ProcessClient:
     """创建和终止由 Manager 持有的子进程"""
 
@@ -24,19 +17,17 @@ class ProcessClient:
         working_directory: Path,
         environment: Mapping[str, str],
     ) -> asyncio.subprocess.Process:
-        child_environment = _build_instance_environment()
-        child_environment.update(environment)
         if os.name == 'nt':
             return await asyncio.create_subprocess_exec(
                 *command,
                 cwd=working_directory,
-                env=child_environment,
+                env=environment,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
             )
         return await asyncio.create_subprocess_exec(
             *command,
             cwd=working_directory,
-            env=child_environment,
+            env=environment,
             start_new_session=True,
         )
 
