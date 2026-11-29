@@ -8,6 +8,8 @@ dependencies = [
     "nonebot-adapter-onebot>=2.4.6",
     "nonebot-plugin-alconna>=0.62.1",
     "nonebot2[fastapi,httpx,websockets]>=2.5.0",
+    "openai>=3.60.0",
+    "openai-agents>=0.26.0",
     "pydantic-settings>=2.15.0",
 ]
 
