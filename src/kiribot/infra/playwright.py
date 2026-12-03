@@ -1,19 +1,77 @@
-"""HTML 截图与无头浏览器运行环境检查"""
+"""HTML 截图与可选的无头浏览器运行环境检查"""
 
 import asyncio
+import sys
+from pathlib import Path
 
+from loguru import logger
 from playwright.async_api import Error, async_playwright
+
+INSTALL_HINT = "请执行 uv run playwright install chromium --only-shell"
+
+
+async def _check_chromium() -> None:
+    """通过安装预览定位当前版本的 Headless Shell，检查文件而不启动浏览器"""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "playwright",
+        "install",
+        "--dry-run",
+        "chromium",
+        "--only-shell",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await process.communicate()
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    if process.returncode:
+        raise RuntimeError(
+            f"无法查询 Chromium 安装信息：{stderr.decode(errors='replace').strip()}"
+        )
+    # 安装预览的第一项是 Headless Shell，后续项可能包含 FFmpeg 等依赖。
+    location = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in stdout.decode().splitlines()
+            if line.strip().startswith("Install location:")
+        ),
+        None,
+    )
+    if location is None:
+        raise RuntimeError("无法识别 Playwright 的 Chromium 安装位置")
+    directory = Path(location)
+    names = {
+        "chrome-headless-shell",
+        "chrome-headless-shell.exe",
+        "headless_shell",
+        "headless_shell.exe",
+    }
+    if not any(path.is_file() and path.name in names for path in directory.rglob("*")):
+        raise RuntimeError(f"Chromium Headless Shell 未安装，{INSTALL_HINT}")
 
 
 async def screenshot_html(html: str, timeout: float = 30.0) -> bytes:
-    """将 HTML 渲染为 PNG 字节，超时以秒计，结束时关闭浏览器"""
+    """将 HTML 渲染为 PNG，缺少浏览器或启动失败时提供安装提示"""
     if timeout <= 0:
         raise ValueError("截图超时必须大于零")
     async with asyncio.timeout(timeout):
+        await _check_chromium()
         async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(
-                headless=True, timeout=timeout * 1000
-            )
+            try:
+                browser = await playwright.chromium.launch(
+                    headless=True, timeout=timeout * 1000
+                )
+            except Error as exc:
+                raise RuntimeError(
+                    f"Chromium 启动失败，{INSTALL_HINT}；"
+                    "Linux 缺少系统依赖时可执行 uv run playwright install-deps chromium。"
+                    f"原始错误：{exc}"
+                ) from exc
             try:
                 page = await browser.new_page()
                 await page.set_content(html, timeout=timeout * 1000)
@@ -23,11 +81,11 @@ async def screenshot_html(html: str, timeout: float = 30.0) -> bytes:
 
 
 async def check_playwright(timeout: float) -> None:
-    """实际启动浏览器并截图，失败时阻止启动，不自动下载"""
+    """检查可选浏览器文件，检查失败只记录警告，允许 Manager 继续启动"""
     try:
-        await screenshot_html("<html><body>KiriBot</body></html>", timeout)
-    except (Error, TimeoutError, OSError) as exc:
-        raise RuntimeError(
-            "Playwright 检查失败，请执行 uv run playwright install chromium "
-            "--only-shell；Linux 还需准备系统依赖。"
-        ) from exc
+        async with asyncio.timeout(timeout):
+            await _check_chromium()
+    except (RuntimeError, TimeoutError, OSError) as exc:
+        logger.warning(
+            "浏览器环境检查未通过，HTML 渲染暂不可用：{}。{}", exc, INSTALL_HINT
+        )

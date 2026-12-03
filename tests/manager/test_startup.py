@@ -45,16 +45,15 @@ def test_health_and_only_route(monkeypatch: pytest.MonkeyPatch) -> None:
     check.assert_awaited_once()
 
 
-def test_browser_failure_blocks_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_browser_allows_startup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "kiribot.controller.lifespan.check_playwright",
+        "kiribot.infra.playwright._check_chromium",
         AsyncMock(side_effect=RuntimeError("browser unavailable")),
     )
-    with (
-        pytest.raises(RuntimeError, match="browser unavailable"),
-        TestClient(create_app()),
-    ):
-        pass
+    with TestClient(
+        create_app(), headers={"Authorization": "Bearer test-admin-token"}
+    ) as client:
+        assert client.get("/health").status_code == 200
 
 
 def test_database_failure_blocks_startup_and_releases_resources(

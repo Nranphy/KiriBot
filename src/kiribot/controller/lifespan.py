@@ -19,7 +19,7 @@ from kiribot.services.users import get_user_recorder
 async def manager_lifespan(app: FastAPI, *, bot_app: FastAPI, settings: Settings) -> AsyncGenerator[None, None]:
     """按依赖顺序启动共享资源，退出或启动失败时逆序清理"""
     configure_logging(settings.log_level)
-    logger.info('正在检查 Playwright 无头浏览器')
+    logger.info('正在检查可选的 Chromium 浏览器文件')
     await check_playwright(settings.playwright_timeout)
     services = (
         get_database_client(),
