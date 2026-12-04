@@ -9,12 +9,12 @@ from kiribot.services.users.service import UserService
 
 @lru_cache
 def get_user_service() -> UserService:
-    return UserService(get_database_client())
+    return UserService()
 
 
 @lru_cache
 def get_user_recorder() -> UserRecorder:
-    return UserRecorder(get_user_service())
+    return UserRecorder(get_user_service(), get_database_client())
 
 
-__all__ = ['UserRecorder', 'UserService', 'get_user_recorder', 'get_user_service']
+__all__ = ["UserRecorder", "UserService", "get_user_recorder", "get_user_service"]

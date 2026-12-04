@@ -1,9 +1,11 @@
 """Gateway 总生命周期与协议服务协调器"""
 
+import json
 import secrets
 from pathlib import Path
 
 from fastapi import WebSocket
+from pydantic import ValidationError
 
 from kiribot.models.gateway import GatewayConfig
 from kiribot.services.gateway.models import ConnectionState, ProxyResponse
@@ -21,8 +23,9 @@ class GatewayService:
         config: GatewayConfig | None = None,
         request_timeout: float = 30,
         observation_sink: UserObservationSink | None = None,
+        config_path: Path | None = None,
     ) -> None:
-        self.config = config if config is not None else GatewayConfig()
+        self.config = self._load_config(config_path) if config_path is not None else (config or GatewayConfig())
         self.internal_token = secrets.token_urlsafe(32)
         self.registry = ConnectionRegistry()
         self.onebot11 = OneBot11Gateway(
@@ -40,19 +43,35 @@ class GatewayService:
             observation_sink,
         )
 
+    @staticmethod
+    def _load_config(path: Path) -> GatewayConfig:
+        """创建缺失的默认文件并解析配置，错误包含路径及字段位置"""
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with path.open('x', encoding='utf-8') as stream:
+                    json.dump({}, stream)
+            except FileExistsError:
+                pass
+            content = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeError) as error:
+            raise ValueError(f'无法读取或创建配置 {path}：{error}') from error
+        try:
+            return GatewayConfig.model_validate_json(content)
+        except ValidationError as error:
+            details = '; '.join(
+                f'{".".join(map(str, item["loc"])) or "$"}: {item["type"]}'
+                for item in error.errors(include_input=False, include_context=False)
+            )
+            raise ValueError(f'配置 {path} 格式错误：{details}') from None
+
     @classmethod
     def from_config_file(
         cls,
         path: Path,
         observation_sink: UserObservationSink | None = None,
     ) -> GatewayService:
-        try:
-            content = path.read_text(encoding='utf-8')
-        except FileNotFoundError:
-            config = GatewayConfig()
-        else:
-            config = GatewayConfig.model_validate_json(content)
-        return cls(config, observation_sink=observation_sink)
+        return cls(observation_sink=observation_sink, config_path=path)
 
     @property
     def connection_states(self) -> dict[str, ConnectionState]:

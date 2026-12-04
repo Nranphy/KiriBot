@@ -21,43 +21,39 @@ async def test_manager_command_requires_superadmin(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    permissions_path = tmp_path / 'permissions.json'
+    permissions_path = tmp_path / "permissions.json"
     permissions_path.write_text(
-        json.dumps(
-            {
-                'superadmins': [
-                    {'platform': 'qq', 'open_user_id': '123456'}
-                ]
-            }
-        ),
-        encoding='utf-8',
+        json.dumps({"superadmins": [{"platform": "qq", "open_user_id": "123456"}]}),
+        encoding="utf-8",
     )
-    monkeypatch.setenv('KIRIBOT_PERMISSIONS_CONFIG_PATH', str(permissions_path))
+    monkeypatch.setenv("KIRIBOT_PERMISSIONS_CONFIG_PATH", str(permissions_path))
     create_app()
     database = get_database_client()
     await database.start()
-    await get_user_service().record(
-        UserObservation(
-            platform=ChatPlatform.QQ,
-            open_user_id='654321',
-            observed_at=datetime(2026, 1, 1, tzinfo=UTC),
+    async with database.transaction() as session:
+        await get_user_service().record(
+            session,
+            UserObservation(
+                platform=ChatPlatform.QQ,
+                open_user_id="654321",
+                observed_at=datetime(2026, 1, 1, tzinfo=UTC),
+            ),
         )
-    )
     send = AsyncMock(return_value={"message_id": 1})
     monkeypatch.setattr(Bot, "send", send)
     bot = Bot(nonebot.get_adapter(Adapter), "10000")
     commands = (
-        ('/health', 'KiriBot Manager 运行正常'),
-        ('/instance', '请使用 instance list'),
-        ('/instance list', '没有配置 Instance'),
-        ('/instance status missing', 'Instance 不存在'),
-        ('/instance start missing', 'Instance 不存在'),
-        ('/instance stop missing', 'Instance 不存在'),
-        ('/instance restart missing', 'Instance 不存在'),
-        ('/permission grant qq 654321 ADMIN', '已授予 ADMIN'),
-        ('/permission list qq 654321', '全局最终权限：ADMIN'),
-        ('/permission revoke qq 654321 ADMIN', '已撤销 ADMIN'),
-        ('/permission list qq 654321', '全局最终权限：USER'),
+        ("/health", "KiriBot Manager 运行正常"),
+        ("/instance", "请使用 instance list"),
+        ("/instance list", "没有配置 Instance"),
+        ("/instance status missing", "Instance 不存在"),
+        ("/instance start missing", "Instance 不存在"),
+        ("/instance stop missing", "Instance 不存在"),
+        ("/instance restart missing", "Instance 不存在"),
+        ("/permission grant qq 654321 ADMIN", "已授予 ADMIN"),
+        ("/permission list qq 654321", "全局最终权限：ADMIN"),
+        ("/permission revoke qq 654321 ADMIN", "已撤销 ADMIN"),
+        ("/permission list qq 654321", "全局最终权限：USER"),
     )
     try:
         for message_id, (command, _) in enumerate(commands, start=1):
@@ -83,5 +79,5 @@ async def test_manager_command_requires_superadmin(
     assert send.await_count == len(commands) * 2
     calls = [str(call) for call in send.await_args_list]
     for index, (_, success_message) in enumerate(commands):
-        assert '权限不足' in calls[index * 2]
+        assert "权限不足" in calls[index * 2]
         assert success_message in calls[index * 2 + 1]

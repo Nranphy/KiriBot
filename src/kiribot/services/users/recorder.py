@@ -4,6 +4,7 @@ import asyncio
 
 from loguru import logger
 
+from kiribot.clients.database import DatabaseClient
 from kiribot.models.users import UserObservation
 from kiribot.services.users.service import UserService
 
@@ -11,8 +12,11 @@ from kiribot.services.users.service import UserService
 class UserRecorder:
     """使用单个后台任务串行写入 SQLite"""
 
-    def __init__(self, service: UserService, queue_size: int = 1024) -> None:
+    def __init__(
+        self, service: UserService, database: DatabaseClient, queue_size: int = 1024
+    ) -> None:
         self.service = service
+        self.database = database
         self.queue: asyncio.Queue[UserObservation] = asyncio.Queue(queue_size)
         self.task: asyncio.Task[None] | None = None
         self.accepting = False
@@ -46,8 +50,9 @@ class UserRecorder:
         while True:
             observation = await self.queue.get()
             try:
-                await self.service.record(observation)
+                async with self.database.transaction() as session:
+                    await self.service.record(session, observation)
             except Exception:  # noqa: BLE001 - 后台记录失败不得中止事件消费
-                logger.exception('自动记录用户信息失败')
+                logger.exception("自动记录用户信息失败")
             finally:
                 self.queue.task_done()

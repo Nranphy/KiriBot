@@ -126,37 +126,43 @@ async def test_records_identity_and_group_idempotently(tmp_path: Path) -> None:
         f"sqlite+aiosqlite:///{(tmp_path / 'users.db').as_posix()}"
     )
     await database.start()
-    service = UserService(database)
+    service = UserService()
     first_seen = datetime(2026, 1, 1, tzinfo=UTC)
     later = datetime(2026, 1, 2, tzinfo=UTC)
     try:
-        await service.record(
-            UserObservation(
-                platform=ChatPlatform.QQ,
-                open_user_id='10001',
-                observed_at=first_seen,
-                name='Alice',
-                group=GroupObservation(ChatPlatform.QQ, '20002'),
+        async with database.transaction() as session:
+            await service.record(
+                session,
+                UserObservation(
+                    platform=ChatPlatform.QQ,
+                    open_user_id="10001",
+                    observed_at=first_seen,
+                    name="Alice",
+                    group=GroupObservation(ChatPlatform.QQ, "20002"),
+                ),
             )
-        )
-        await service.record(
-            UserObservation(
-                platform=ChatPlatform.QQ,
-                open_user_id="10001",
-                observed_at=later,
-                name=None,
-                group=GroupObservation(ChatPlatform.QQ, "20002", name="测试群"),
+        async with database.transaction() as session:
+            await service.record(
+                session,
+                UserObservation(
+                    platform=ChatPlatform.QQ,
+                    open_user_id="10001",
+                    observed_at=later,
+                    name=None,
+                    group=GroupObservation(ChatPlatform.QQ, "20002", name="测试群"),
+                ),
             )
-        )
-        await service.record(
-            UserObservation(
-                platform=ChatPlatform.QQ,
-                open_user_id="10001",
-                observed_at=first_seen,
-                name="过期昵称",
-                group=GroupObservation(ChatPlatform.QQ, "20002", name="过期群名"),
+        async with database.transaction() as session:
+            await service.record(
+                session,
+                UserObservation(
+                    platform=ChatPlatform.QQ,
+                    open_user_id="10001",
+                    observed_at=first_seen,
+                    name="过期昵称",
+                    group=GroupObservation(ChatPlatform.QQ, "20002", name="过期群名"),
+                ),
             )
-        )
 
         async with database.sessions() as session:
             assert (
@@ -171,7 +177,7 @@ async def test_records_identity_and_group_idempotently(tmp_path: Path) -> None:
             )
             identity = await session.get(IdentityTable, ("qq", "10001"))
             assert identity is not None
-            assert identity.name == 'Alice'
+            assert identity.name == "Alice"
             assert identity.last_seen_at == later.replace(tzinfo=None)
             group = await session.scalar(select(GroupTable))
             assert group is not None

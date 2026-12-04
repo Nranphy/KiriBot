@@ -22,6 +22,7 @@ from kiribot.services.instances import (
     InstanceNotFoundError,
     InstanceNotRunningError,
     InstanceService,
+    InvalidInstanceConfigError,
     get_instance_service,
 )
 from kiribot.services.instances.environment import EnvironmentConfigError
@@ -72,7 +73,7 @@ async def update_environment(
         await service.replace_environment(request.instance_id, request.env)
     except InstanceNotFoundError as error:
         raise HTTPException(404, 'Instance 不存在') from error
-    except EnvironmentConfigError as error:
+    except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
         raise HTTPException(422, str(error)) from error
     return request
 
@@ -87,7 +88,7 @@ async def preview_environment(
         value = service.preview_environment(request.instance_id, request.method, request.args)
     except InstanceNotFoundError as error:
         raise HTTPException(404, 'Instance 不存在') from error
-    except EnvironmentConfigError as error:
+    except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
         raise HTTPException(422, str(error)) from error
     if value is None:
         return {'value': None, 'status': 'generated_at_start'}
@@ -119,10 +120,12 @@ async def start_instance(
 ) -> InstanceStatus:
     try:
         return await service.start_instance(request.instance_id)
-    except EnvironmentConfigError as error:
+    except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
         raise HTTPException(422, str(error)) from error
     except InstanceNotFoundError as error:
         raise HTTPException(status_code=404, detail='Instance 不存在') from error
+    except OSError as error:
+        raise HTTPException(422, f'Instance 启动失败：{error}') from error
     except InstanceAlreadyRunningError as error:
         raise HTTPException(status_code=409, detail='Instance 已经运行') from error
 
@@ -147,7 +150,9 @@ async def restart_instance(
 ) -> InstanceStatus:
     try:
         return await service.restart_instance(request.instance_id)
-    except EnvironmentConfigError as error:
+    except OSError as error:
+        raise HTTPException(422, f'Instance 启动失败：{error}') from error
+    except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
         raise HTTPException(422, str(error)) from error
     except InstanceNotFoundError as error:
         raise HTTPException(status_code=404, detail='Instance 不存在') from error
@@ -251,6 +256,9 @@ async def _change_instance(
         return
     except InstanceNotRunningError:
         await UniMessage.text('Instance 未运行').finish()
+        return
+    except (InvalidInstanceConfigError, EnvironmentConfigError, OSError) as error:
+        await UniMessage.text(f'Instance 操作失败：{error}').finish()
         return
     state = {
         'start': '已启动',

@@ -1,11 +1,15 @@
 """Instance 配置和进程生命周期"""
 
 import asyncio
+import json
 import secrets
 import socket
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+from loguru import logger
+from pydantic import ValidationError
 
 from kiribot.clients.process import ProcessClient
 from kiribot.infra.network import gateway_url_host
@@ -50,7 +54,7 @@ class InstanceService:
         config_path: Path | None = None,
     ) -> None:
         self.config_path = config_path
-        self.config = config
+        self.config = self._load_config(config_path) if config_path is not None else config
         self.gateway_config = gateway_config
         self.gateway_token = gateway_token
         self.gateway_host = gateway_url_host(gateway_host)
@@ -60,7 +64,28 @@ class InstanceService:
         self._processes: dict[str, asyncio.subprocess.Process] = {}
         self._tokens: dict[str, str] = {}
         self._lock = asyncio.Lock()
-        self._validate_config()
+
+    @staticmethod
+    def _load_config(path: Path) -> InstancesConfig:
+        """创建缺失的默认文件并解析配置，错误包含路径及字段位置"""
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with path.open('x', encoding='utf-8') as stream:
+                    json.dump({}, stream)
+            except FileExistsError:
+                pass
+            content = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeError) as error:
+            raise ValueError(f'无法读取或创建配置 {path}：{error}') from error
+        try:
+            return InstancesConfig.model_validate_json(content)
+        except ValidationError as error:
+            details = '; '.join(
+                f'{".".join(map(str, item["loc"])) or "$"}: {item["type"]}'
+                for item in error.errors(include_input=False, include_context=False)
+            )
+            raise ValueError(f'配置 {path} 格式错误：{details}') from None
 
     @classmethod
     def from_config_file(
@@ -73,14 +98,8 @@ class InstanceService:
         process_client: ProcessClient | None = None,
         port_allocator: Callable[[], int] | None = None,
     ) -> InstanceService:
-        try:
-            content = path.read_text(encoding='utf-8')
-        except FileNotFoundError:
-            config = InstancesConfig()
-        else:
-            config = InstancesConfig.model_validate_json(content)
         return cls(
-            config,
+            InstancesConfig(),
             gateway_config,
             gateway_token,
             gateway_host,
@@ -130,7 +149,14 @@ class InstanceService:
         """启动配置为随 Manager 启动的 Instance"""
         for instance_id, instance in self.config.instances.items():
             if instance.auto_start:
-                await self.start_instance(instance_id)
+                try:
+                    await self.start_instance(instance_id)
+                except (
+                    InvalidInstanceConfigError,
+                    EnvironmentConfigError,
+                    OSError,
+                ) as error:
+                    logger.error('Instance {} 自动启动失败：{}', instance_id, error)
 
     async def close(self) -> None:
         """停止全部仍在运行的 Instance"""
@@ -202,6 +228,7 @@ class InstanceService:
         if current.running:
             raise InstanceAlreadyRunningError(instance_id)
         instance = self._get_config(instance_id)
+        self._validate_instance(instance_id, instance)
         token = secrets.token_urlsafe(32)
         context = self._environment(instance_id)
         context.port = str(self._port_allocator())
@@ -210,11 +237,14 @@ class InstanceService:
             environment = context.build(instance.env)
         except EnvironmentConfigError as error:
             raise EnvironmentConfigError(f'{instance_id}: {error}') from error
-        process = await self.process_client.start(
-            instance.command,
-            self._instance_directory(instance_id),
-            environment,
-        )
+        try:
+            process = await self.process_client.start(
+                instance.command,
+                self._instance_directory(instance_id),
+                environment,
+            )
+        except (OSError, ValueError) as error:
+            raise InvalidInstanceConfigError(f'Instance {instance_id} 无法创建子进程：{error}') from error
         self._processes[instance_id] = process
         self._tokens[instance_id] = token
         return self.get(instance_id)
@@ -231,18 +261,16 @@ class InstanceService:
         self._tokens.pop(instance_id, None)
         return self.get(instance_id)
 
-    def _validate_config(self) -> None:
-        for instance_id, instance in self.config.instances.items():
-            connection = self.gateway_config.external.get(instance.connection)
-            if connection is None:
-                raise InvalidInstanceConfigError(
-                    f'Instance {instance_id} 引用了不存在的 Gateway 连接 {instance.connection}'
-                )
-            if connection.protocol != 'onebot_v11':
-                raise InvalidInstanceConfigError(
-                    f'Instance {instance_id} 当前只支持 OneBot v11 连接'
-                )
-            self._instance_directory(instance_id)
+    def _validate_instance(self, instance_id: str, instance: InstanceConfig) -> None:
+        """启动前检查连接及部署目录，配置加载阶段允许这些资源尚未就绪"""
+        connection = self.gateway_config.external.get(instance.connection)
+        if connection is None:
+            raise InvalidInstanceConfigError(
+                f'Instance {instance_id} 引用了不存在的 Gateway 连接 {instance.connection}'
+            )
+        if connection.protocol != 'onebot_v11':
+            raise InvalidInstanceConfigError(f'Instance {instance_id} 当前只支持 OneBot v11 连接')
+        self._instance_directory(instance_id)
 
     @staticmethod
     def _instance_directory(instance_id: str) -> Path:

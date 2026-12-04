@@ -6,6 +6,7 @@ from nonebot.adapters.onebot.v11 import GroupMessageEvent as OneBotGroupMessageE
 from nonebot.adapters.satori.event import Event as SatoriEvent
 from nonebot_plugin_alconna import UniMessage
 
+from kiribot.clients.database import get_database_client
 from kiribot.models.users import ChatPlatform
 from kiribot.services.permissions import PermissionDeniedError, get_permission_service
 
@@ -17,12 +18,14 @@ async def depend_superadmin(event: Event) -> None:
         await UniMessage.text('权限不足').finish()
         return
     try:
-        await get_permission_service().require_superadmin(
-            platform=platform,
-            open_user_id=event.get_user_id(),
-            open_group_id=open_group_id,
-            open_channel_id=open_channel_id,
-        )
+        async with get_database_client().transaction() as session:
+            await get_permission_service().require_superadmin(
+                session,
+                platform=platform,
+                open_user_id=event.get_user_id(),
+                open_group_id=open_group_id,
+                open_channel_id=open_channel_id,
+            )
     except PermissionDeniedError:
         await UniMessage.text('权限不足').finish()
 

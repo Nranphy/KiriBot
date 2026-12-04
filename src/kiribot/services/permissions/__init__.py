@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 
-from kiribot.clients.database import get_database_client
 from kiribot.infra.config import get_settings
 from kiribot.services.permissions.service import (
     GroupNotFoundError,
@@ -17,7 +16,6 @@ from kiribot.services.permissions.service import (
 def get_permission_service() -> PermissionService:
     settings = get_settings()
     return PermissionService.from_config_file(
-        get_database_client(),
         settings.permissions_config_path,
     )
 

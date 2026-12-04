@@ -12,17 +12,20 @@ from kiribot.infra.log import configure_logging
 from kiribot.infra.playwright import check_playwright
 from kiribot.services.gateway import get_gateway_service
 from kiribot.services.instances import get_instance_service
-from kiribot.services.users import get_user_recorder
+from kiribot.services.permissions import get_permission_service
+from kiribot.services.users import get_user_recorder, get_user_service
 
 
 @asynccontextmanager
-async def manager_lifespan(app: FastAPI, *, bot_app: FastAPI, settings: Settings) -> AsyncGenerator[None, None]:
+async def manager_lifespan(app: FastAPI, *, bot_app: FastAPI, settings: Settings) -> AsyncGenerator[None]:
     """按依赖顺序启动共享资源，退出或启动失败时逆序清理"""
     configure_logging(settings.log_level)
     logger.info('正在检查可选的 Chromium 浏览器文件')
     await check_playwright(settings.playwright_timeout)
     services = (
         get_database_client(),
+        get_user_service(),
+        get_permission_service(),
         get_user_recorder(),
         get_gateway_service(),
         get_instance_service(),

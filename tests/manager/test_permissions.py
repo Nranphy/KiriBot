@@ -15,6 +15,7 @@ from kiribot.clients.database import (
     GroupTable,
     IdentityTable,
     UserPermissionTable,
+    get_database_client,
 )
 from kiribot.controller.app import create_app
 from kiribot.models.permissions import PermissionsConfig, PermissionType
@@ -30,28 +31,27 @@ from kiribot.services.users import UserService
 
 
 def test_permissions_config_rejects_duplicates_and_conflicts(tmp_path: Path) -> None:
-    missing = tmp_path / 'missing.json'
+    missing = tmp_path / "missing.json"
     service = PermissionService.from_config_file(
-        DatabaseClient('sqlite+aiosqlite:///:memory:'),
         missing,
     )
     assert service.config == PermissionsConfig()
-    assert not missing.exists()
+    assert missing.read_text() == "{}"
 
-    with pytest.raises(ValidationError, match='重复身份'):
+    with pytest.raises(ValidationError, match="重复身份"):
         PermissionsConfig.model_validate(
             {
-                'superadmins': [
-                    {'platform': 'qq', 'open_user_id': '1'},
-                    {'platform': 'qq', 'open_user_id': '1'},
+                "superadmins": [
+                    {"platform": "qq", "open_user_id": "1"},
+                    {"platform": "qq", "open_user_id": "1"},
                 ]
             }
         )
-    with pytest.raises(ValidationError, match='不能同时'):
+    with pytest.raises(ValidationError, match="不能同时"):
         PermissionsConfig.model_validate(
             {
-                'superadmins': [{'platform': 'qq', 'open_user_id': '1'}],
-                'blacklist': [{'platform': 'qq', 'open_user_id': '1'}],
+                "superadmins": [{"platform": "qq", "open_user_id": "1"}],
+                "blacklist": [{"platform": "qq", "open_user_id": "1"}],
             }
         )
 
@@ -66,63 +66,68 @@ def test_permission_management_routes(
 
     async def prepare() -> int:
         await database.start()
-        await UserService(database).record(
-            UserObservation(
-                platform=ChatPlatform.QQ,
-                open_user_id='10001',
-                observed_at=datetime(2026, 1, 1, tzinfo=UTC),
-                group=GroupObservation(ChatPlatform.QQ, '20001'),
+        async with database.transaction() as session:
+            await UserService().record(
+                session,
+                UserObservation(
+                    platform=ChatPlatform.QQ,
+                    open_user_id="10001",
+                    observed_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    group=GroupObservation(ChatPlatform.QQ, "20001"),
+                ),
             )
-        )
         async with database.sessions() as session:
             group_id = await session.scalar(select(GroupTable.id))
         assert group_id is not None
         return group_id
 
     group_id = asyncio.run(prepare())
-    service = PermissionService(database)
-    monkeypatch.setattr('kiribot.controller.lifespan.check_playwright', AsyncMock())
+    service = PermissionService()
+    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
     app = create_app()
     app.dependency_overrides[get_permission_service] = lambda: service
+    app.dependency_overrides[get_database_client] = lambda: database
     try:
         with TestClient(
             app, headers={"Authorization": "Bearer test-admin-token"}
         ) as client:
-            identity = {'platform': 'qq', 'open_user_id': '10001'}
-            permission = {**identity, 'permission_type': 'ADMIN'}
-            initial = client.post('/permissions/list', json=identity)
+            identity = {"platform": "qq", "open_user_id": "10001"}
+            permission = {**identity, "permission_type": "ADMIN"}
+            initial = client.post("/permissions/list", json=identity)
             granted = client.post(
-                '/permissions/grant',
+                "/permissions/grant",
                 json={
                     **permission,
-                    'group_ids': [group_id],
-                    'expired_at': '2027-01-01T00:00:00+08:00',
+                    "group_ids": [group_id],
+                    "expired_at": "2027-01-01T00:00:00+08:00",
                 },
             )
-            listed = client.post('/permissions/list', json=identity)
+            listed = client.post("/permissions/list", json=identity)
             invalid_time = client.post(
-                '/permissions/grant',
-                json={**permission, 'expired_at': '2027-01-01T00:00:00'},
+                "/permissions/grant",
+                json={**permission, "expired_at": "2027-01-01T00:00:00"},
             )
-            revoked = client.post('/permissions/revoke', json=permission)
-            missing_record = client.post('/permissions/revoke', json=permission)
-            missing_user = client.post('/permissions/list', json={**identity, 'open_user_id': 'unknown'})
+            revoked = client.post("/permissions/revoke", json=permission)
+            missing_record = client.post("/permissions/revoke", json=permission)
+            missing_user = client.post(
+                "/permissions/list", json={**identity, "open_user_id": "unknown"}
+            )
     finally:
         asyncio.run(database.close())
 
     assert initial.status_code == 200
-    assert initial.json()['global_permission'] == 'USER'
-    assert initial.json()['permissions'] == []
+    assert initial.json()["global_permission"] == "USER"
+    assert initial.json()["permissions"] == []
     assert granted.status_code == 200
-    assert granted.json()['permission_type'] == 'ADMIN'
-    assert granted.json()['group_ids'] == [group_id]
-    assert listed.json()['permissions'] == [granted.json()]
+    assert granted.json()["permission_type"] == "ADMIN"
+    assert granted.json()["group_ids"] == [group_id]
+    assert listed.json()["permissions"] == [granted.json()]
     assert invalid_time.status_code == 422
     assert revoked.status_code == 204
     assert missing_record.status_code == 404
-    assert missing_record.json() == {'detail': '权限记录不存在'}
+    assert missing_record.json() == {"detail": "权限记录不存在"}
     assert missing_user.status_code == 404
-    assert missing_user.json() == {'detail': '用户身份不存在'}
+    assert missing_user.json() == {"detail": "用户身份不存在"}
 
 
 @pytest.mark.asyncio
@@ -130,55 +135,73 @@ async def test_grants_multiple_scoped_permissions_and_resolves_priority(
     tmp_path: Path,
 ) -> None:
     database, user_id, group_ids = await _prepare_database(tmp_path)
-    permissions = PermissionService(database)
+    permissions = PermissionService()
     now = datetime(2026, 1, 2, tzinfo=UTC)
     try:
-        assert (
-            await permissions.get_effective_permission(user_id, group_ids[0], now)
-            is PermissionType.USER
-        )
+        async with database.transaction() as session:
+            assert (
+                await permissions.get_effective_permission(
+                    session, user_id, group_ids[0], now
+                )
+                is PermissionType.USER
+            )
 
-        record = await permissions.grant_identity(
-            ChatPlatform.QQ,
-            '10001',
-            PermissionType.ADMIN,
-            {group_ids[1], group_ids[0]},
-        )
+        async with database.transaction() as session:
+            record = await permissions.grant_identity(
+                session,
+                ChatPlatform.QQ,
+                "10001",
+                PermissionType.ADMIN,
+                {group_ids[1], group_ids[0]},
+            )
         assert record.group_ids == frozenset(group_ids)
-        overview = await permissions.list_identity_permissions(
-            ChatPlatform.QQ,
-            '10001',
-        )
+        async with database.transaction() as session:
+            overview = await permissions.list_identity_permissions(
+                session,
+                ChatPlatform.QQ,
+                "10001",
+            )
         assert overview.user_id == user_id
         assert overview.global_permission is PermissionType.USER
         assert overview.permissions == [record]
-        assert (
-            await permissions.get_effective_permission(user_id, group_ids[0], now)
-            is PermissionType.ADMIN
-        )
-        assert (
-            await permissions.get_effective_permission(user_id, None, now)
-            is PermissionType.USER
-        )
-
-        await permissions.grant(
-            user_id,
-            PermissionType.BANNED,
-            {group_ids[0]},
-            now + timedelta(hours=1),
-        )
-        assert (
-            await permissions.get_effective_permission(user_id, group_ids[0], now)
-            is PermissionType.BANNED
-        )
-        assert (
-            await permissions.get_effective_permission(
-                user_id,
-                group_ids[0],
-                now + timedelta(hours=2),
+        async with database.transaction() as session:
+            assert (
+                await permissions.get_effective_permission(
+                    session, user_id, group_ids[0], now
+                )
+                is PermissionType.ADMIN
             )
-            is PermissionType.ADMIN
-        )
+        async with database.transaction() as session:
+            assert (
+                await permissions.get_effective_permission(session, user_id, None, now)
+                is PermissionType.USER
+            )
+
+        async with database.transaction() as session:
+            await permissions.grant(
+                session,
+                user_id,
+                PermissionType.BANNED,
+                {group_ids[0]},
+                now + timedelta(hours=1),
+            )
+        async with database.transaction() as session:
+            assert (
+                await permissions.get_effective_permission(
+                    session, user_id, group_ids[0], now
+                )
+                is PermissionType.BANNED
+            )
+        async with database.transaction() as session:
+            assert (
+                await permissions.get_effective_permission(
+                    session,
+                    user_id,
+                    group_ids[0],
+                    now + timedelta(hours=2),
+                )
+                is PermissionType.ADMIN
+            )
 
         async with database.sessions() as session:
             assert (
@@ -192,14 +215,17 @@ async def test_grants_multiple_scoped_permissions_and_resolves_priority(
                 (user_id, PermissionType.ADMIN),
             )
             assert admin is not None
-            assert admin.group_ids == ','.join(str(group_id) for group_id in group_ids)
+            assert admin.group_ids == ",".join(str(group_id) for group_id in group_ids)
 
-        assert await permissions.revoke_identity(
-            ChatPlatform.QQ,
-            '10001',
-            PermissionType.BANNED,
-        )
-        assert not await permissions.revoke(user_id, PermissionType.BANNED)
+        async with database.transaction() as session:
+            assert await permissions.revoke_identity(
+                session,
+                ChatPlatform.QQ,
+                "10001",
+                PermissionType.BANNED,
+            )
+        async with database.transaction() as session:
+            assert not await permissions.revoke(session, user_id, PermissionType.BANNED)
     finally:
         await database.close()
 
@@ -209,45 +235,44 @@ async def test_config_permissions_override_database(tmp_path: Path) -> None:
     database, user_id, group_ids = await _prepare_database(tmp_path)
     try:
         superadmin = PermissionService(
-            database,
             PermissionsConfig.model_validate(
-                {
-                    'superadmins': [
-                        {'platform': 'qq', 'open_user_id': '10001'}
-                    ]
-                }
+                {"superadmins": [{"platform": "qq", "open_user_id": "10001"}]}
             ),
         )
-        assert (
-            await superadmin.get_identity_permission(
-                ChatPlatform.QQ,
-                '10001',
+        async with database.transaction() as session:
+            assert (
+                await superadmin.get_identity_permission(
+                    session,
+                    ChatPlatform.QQ,
+                    "10001",
+                )
+                is PermissionType.SUPERADMIN
             )
-            is PermissionType.SUPERADMIN
-        )
-        await superadmin.require_superadmin(ChatPlatform.QQ, '10001')
+        async with database.transaction() as session:
+            await superadmin.require_superadmin(session, ChatPlatform.QQ, "10001")
         with pytest.raises(PermissionDeniedError):
-            await superadmin.require_superadmin(ChatPlatform.QQ, 'unknown')
-        await superadmin.grant(user_id, PermissionType.BANNED)
-        assert (
-            await superadmin.get_effective_permission(user_id, group_ids[0])
-            is PermissionType.SUPERADMIN
-        )
+            async with database.transaction() as session:
+                await superadmin.require_superadmin(session, ChatPlatform.QQ, "unknown")
+        async with database.transaction() as session:
+            await superadmin.grant(session, user_id, PermissionType.BANNED)
+        async with database.transaction() as session:
+            assert (
+                await superadmin.get_effective_permission(
+                    session, user_id, group_ids[0]
+                )
+                is PermissionType.SUPERADMIN
+            )
 
         blacklist = PermissionService(
-            database,
             PermissionsConfig.model_validate(
-                {
-                    'blacklist': [
-                        {'platform': 'qq', 'open_user_id': '10001'}
-                    ]
-                }
+                {"blacklist": [{"platform": "qq", "open_user_id": "10001"}]}
             ),
         )
-        assert (
-            await blacklist.get_effective_permission(user_id, group_ids[0])
-            is PermissionType.BANNED
-        )
+        async with database.transaction() as session:
+            assert (
+                await blacklist.get_effective_permission(session, user_id, group_ids[0])
+                is PermissionType.BANNED
+            )
     finally:
         await database.close()
 
@@ -255,12 +280,16 @@ async def test_config_permissions_override_database(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_grant_validates_group_scope(tmp_path: Path) -> None:
     database, user_id, _ = await _prepare_database(tmp_path)
-    permissions = PermissionService(database)
+    permissions = PermissionService()
     try:
         with pytest.raises(InvalidPermissionScopeError):
-            await permissions.grant(user_id, PermissionType.ADMIN, set())
+            async with database.transaction() as session:
+                await permissions.grant(session, user_id, PermissionType.ADMIN, set())
         with pytest.raises(GroupNotFoundError):
-            await permissions.grant(user_id, PermissionType.ADMIN, {999999})
+            async with database.transaction() as session:
+                await permissions.grant(
+                    session, user_id, PermissionType.ADMIN, {999999}
+                )
     finally:
         await database.close()
 
@@ -271,18 +300,22 @@ async def _prepare_database(tmp_path: Path) -> tuple[DatabaseClient, int, list[i
     )
     await database.start()
     observed_at = datetime(2026, 1, 1, tzinfo=UTC)
-    users = UserService(database)
-    for group_id in ('20001', '20002'):
-        await users.record(
-            UserObservation(
-                platform=ChatPlatform.QQ,
-                open_user_id='10001',
-                observed_at=observed_at,
-                group=GroupObservation(ChatPlatform.QQ, group_id),
+    users = UserService()
+    for group_id in ("20001", "20002"):
+        async with database.transaction() as session:
+            await users.record(
+                session,
+                UserObservation(
+                    platform=ChatPlatform.QQ,
+                    open_user_id="10001",
+                    observed_at=observed_at,
+                    group=GroupObservation(ChatPlatform.QQ, group_id),
+                ),
             )
-        )
     async with database.sessions() as session:
-        identity = await session.get(IdentityTable, ('qq', '10001'))
+        identity = await session.get(IdentityTable, ("qq", "10001"))
         assert identity is not None
-        group_ids = list(await session.scalars(select(GroupTable.id).order_by(GroupTable.id)))
+        group_ids = list(
+            await session.scalars(select(GroupTable.id).order_by(GroupTable.id))
+        )
     return database, identity.user_id, group_ids

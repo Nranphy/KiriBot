@@ -64,13 +64,15 @@ def internal_headers(client: TestClient) -> dict[str, str]:
 def test_missing_config_and_validation(tmp_path: Path) -> None:
     path = tmp_path / "nested/gateway.json"
     assert GatewayService.from_config_file(path).config.external == {}
-    assert not path.exists()
-    path.parent.mkdir()
+    assert path.read_text() == "{}"
     entry = {"protocol": "onebot_v11", "mode": "reverse", "platform": "qq"}
     path.write_text(json.dumps({"external": {"manager": entry, "internal": entry}}))
-    assert set(GatewayService.from_config_file(path).config.external) == {"manager", "internal"}
+    assert set(GatewayService.from_config_file(path).config.external) == {
+        "manager",
+        "internal",
+    }
     path.write_text(json.dumps({"external": {"bad/name": entry}}))
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError, match="gateway.json"):
         GatewayService.from_config_file(path)
 
 
