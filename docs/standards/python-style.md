@@ -2,7 +2,7 @@
 
 ## 文档定位
 
-本文约定 Manager 和 Python Instance 的命名、类型、文档字符串及资源管理方式。跨语言的开发约定见[代码与文档规范](02.conventions.md)，模块归属见[架构与目录结构](04.architecture.md#目录结构)。
+本文约定 Manager 和 Python Instance 的命名、类型、文档字符串及资源管理方式。跨语言的开发约定见[开发规范](development.md)，模块归属见[架构与目录结构](../architecture/overview.md#目录结构)。
 
 ## 命名与模块
 
@@ -33,7 +33,7 @@
 
 ## 开发检查
 
-在对应 Python 项目的根目录执行检查。Manager 使用仓库根目录，NoneBot2 模版使用 `templates/nonebot2/`。两个项目分别维护自己的依赖、工具配置和测试。
+在对应 Python 组件的根目录执行检查。Manager 使用仓库根目录，NoneBot2 模版使用 `templates/nonebot2/`。两个组件分别维护依赖、工具配置和测试，共用 KiriBot 的开发规范，模板专属文档在模板根部的 `docs/` 下维护。
 
 | 目的 | 命令 |
 | --- | --- |

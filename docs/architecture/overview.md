@@ -2,7 +2,7 @@
 
 ## 文档定位
 
-本文说明 Manager、Gateway 与 Instance 的运行边界、通信方式，以及这些职责在仓库中的位置。产品定位与用户视角的整体架构图见[项目背景](01.project-overview.md#项目架构)。
+本文说明 Manager、Gateway 与 Instance 的运行边界、通信方式，以及这些职责在仓库中的位置。产品定位与用户视角的整体架构图见[项目背景](project-overview.md#项目架构)。
 
 ## 运行架构
 
@@ -13,6 +13,23 @@ Manager 是常驻主应用，Controller、Gateway 和管理服务运行在同一
 | 用户消息与回复 | 外部协议端把平台事件交给 Gateway，Gateway 将事件转发给已连接的客户端。Instance 处理业务，并通过 Gateway 调用平台 API 发送回复。 |
 | 管理操作 | 聊天中的管理指令经 Gateway 到达 Controller，HTTP 管理请求直接到达 Controller。两个入口调用相同的管理服务。Instance 停止后，管理员仍可通过 Manager 管理 Instance。 |
 
+### 配置与数据归属
+
+一套 KiriBot 使用同一份管理数据库。外部协议端、机器人账号和 Instance 的增加沿用这套用户记录与权限管理。Instance 自行维护插件业务及其数据，Manager 提供进程管理、协议接入、配置和通用能力。
+
+| 位置 | 职责 |
+| --- | --- |
+| 根目录 `.env` 与进程环境变量 | 核心程序运行参数，包括配置文件位置、日志等级、管理员 Token、监听地址和端口。 |
+| JSON 配置文件 | 用户可手动编辑的 Gateway、Instance 和权限配置。WebUI 配置操作通过 Manager 保存到对应文件。当前已提供 Instance 环境变量更新接口，完整配置管理见需求文档。 |
+| 管理数据库 | 统一保存用户、群聊、数据库权限记录等业务数据，通过应用接口维护，通常无需手动编辑。 |
+| `instances/<ID>/` | 本地 Instance 的代码、独立运行环境和自行维护的业务数据。 |
+
+JSON 配置与数据库按数据职责划分。当前超级管理员和黑名单属于权限 JSON 配置，其他授权记录保存在数据库。
+
+管理员 Token 可留空，KiriBot 仍可启动；此时管理 API 返回“尚未配置管理 Token”，WebUI 登录不可用。用户配置 Token 后可使用管理入口。
+
+Instance 当前由 Manager 管理本机 `instances/` 下的目录，代码可从模板复制或由用户自行准备。官方模板列表与创建流程见[对应需求](../requirements/0003-官方模板列表与Instance创建.md)。
+
 ### Gateway 与协议接入
 
 外部协议端和 Instance 均连接 Manager 内的 Gateway。Controller 的 Bot 适配器也作为内部客户端接入。Gateway 用连接名区分外部通道，用客户端标识区分内部调用方，保留各协议的事件格式与请求语义。
@@ -21,6 +38,8 @@ Manager 是常驻主应用，Controller、Gateway 和管理服务运行在同一
 | --- | --- | --- |
 | OneBot v11 | 支持 Universal WebSocket 正向与反向连接。 | Controller 或 Instance 连接内部 WebSocket。Gateway 转发事件，并将 Action 响应送回发起请求的客户端。 |
 | Satori | Gateway 主动连接外部服务的事件流。 | 内部客户端订阅事件，并通过 Gateway 代理调用 Satori HTTP API。 |
+
+Gateway 以连接名分别管理多个外部连接，同一协议可以配置多条连接。Instance 对接时应满足所接入连接的协议要求。当前受管 Instance 配置仍使用单个 `connection`，多连接环境配置见[对应需求](../requirements/0002-Instance多Gateway连接支持.md)。
 
 外部连接配置需声明聊天平台，当前支持 QQ。Manager 启动时生成内部令牌，供 Controller 和受管 Instance 连接 Gateway。外部连接中断时，Gateway 关闭该通道对应的内部连接，由客户端适配器重连；离线期间的事件不会补发。
 
@@ -47,7 +66,7 @@ Bot 管理指令要求调用者的最终权限为 `SUPERADMIN`。HTTP 管理入�
 | `templates/nonebot2/` | NoneBot2 模版，维护源码、依赖和测试。 |
 | `instances/` | 本机部署的 Instance 工作目录，由管理员准备并独立维护。 |
 | `tests/manager/` | Manager 的管理入口、服务及协议通信测试。 |
-| `docs/` | 项目背景、开发约定和架构文档。 |
+| `docs/` | [文档导航](../README.md)；`standards/` 维护长期规范，`architecture/` 描述当前系统，`requirements/` 记录需求，`decisions/` 保存决策理由。 |
 
 ### 管理前端
 
@@ -68,11 +87,7 @@ Manager 在 `src/kiribot/` 下先按层组织，各层内部再按业务领域�
 
 ### 模版与 Instance 入口
 
-NoneBot2 模版的应用代码位于 `templates/nonebot2/src/`。`main.py` 是 Instance 的启动入口，负责使用实例配置初始化 NoneBot2、注册 OneBot v11 适配器并加载业务插件。业务插件位于 `plugins/`，模版测试位于 `templates/nonebot2/tests/`，其中 `plugins/` 存放业务插件测试及其 NoneBot 初始化配置。
-
-`config.py` 中的 `InstanceSettings` 统一管理 Gateway 连接、运行参数、数据目录和可选的 OpenAI 接入配置。启动入口与插件共享同一份实例配置，角色插件专属参数由插件自己的 `config.py` 维护。`plugins/roleplay_agent/` 分别处理群聊触发、Agent Loop 和消息发送工具。插件启动时将代码内置的群聊规则和 Instance 数据目录下 `roleplay_agent/SOUL.md` 的角色设定依次封装为 `AGENTS.md` 和 `SOUL.md` 两个块，拼成一条系统提示词。缺少 `SOUL.md` 时使用插件内置的默认人设“雾子 Kirico”。数据目录默认位于实例根目录下的 `data/`。配置方法见 [NoneBot2 模板说明](../templates/nonebot2/README.md)。
-
-角色插件按机器人账号和群号在内存中保留最近 50 条实际收发的消息。直接 @ 机器人的消息逐条触发 Agent；普通消息由模型根据上下文决定是否发言，普通触发须距同群上一轮 Agent 结束至少 5 秒，直接 @ 可跳过冷却并在结束后刷新期限。冷却或排队期间到达的普通消息合并到一次待处理触发。每次 Agent 获得运行机会时读取最新群历史，交给 OpenAI Agents SDK 的 Runner。Runner 通过 Chat Completions 请求配置的模型，按顺序执行本地发送工具并回填结果。Runner 正常结束时，插件跳过空白输出和两个控制标记 `__NO_REPLY__`、`__REPLY_COMPLETE__`，其余最终文本仅在本轮发送工具尚未成功发出消息时按双换行拆分为群消息，逐条发送。发送目标由当次运行上下文绑定，只有成功发送的消息进入群历史。
+官方模板专属文档在对应模板根部的 `docs/` 下维护，共通规范引用项目根目录文档。当前 NoneBot2 模板的应用入口、配置归属与插件结构见 [NoneBot2 模板](../../templates/nonebot2/docs/architecture/overview.md)。
 
 ### 浏览器运行环境
 
