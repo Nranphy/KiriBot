@@ -1,0 +1,14 @@
+{
+  "templates": {
+    "nonebot2": {
+      "name": "NoneBot2",
+      "description": "预设 NoneBot2 机器人模板",
+      "source": {"type": "preset", "template_name": "nonebot2"},
+      "prepare": {
+        "command": ["uv", "run", "--no-project", "python", "scripts/prepare.py"],
+        "timeout_seconds": 600
+      },
+      "run": {"command": ["uv", "run", "--locked", "python", "src/main.py"]}
+    }
+  }
+}

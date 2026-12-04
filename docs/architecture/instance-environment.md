@@ -27,3 +27,5 @@ NoneBot2 模板直接读取 `GATEWAY_URL`、`GATEWAY_TOKEN`、`PORT` 等环境�
 预览可直接使用未保存的参数。保存时省略的键会从该实例的配置中移除，下一次启动时恢复继承。传入空对象可清空覆盖。重启先停止实例再解析配置。
 
 当前连接占位符只支持 Instance 的单个 OneBot v11 连接。通过环境变量接入多个 Gateway 连接的已确认需求见 [Instance 多 Gateway 连接支持](../requirements/0002-Instance多Gateway连接支持.md)。
+
+模板部署和重新准备也使用同一环境构造逻辑，并分配本次操作的端口与 Instance Token。单独准备结束后 Token 失效。每次启动前都会准备，准备脚本与随后运行的常驻进程共用本次分配的端口和 Token，准备失败时撤销 Token。详见[模板部署与准备](templates.md)。

@@ -24,6 +24,7 @@ def get_instance_service() -> InstanceService:
         gateway.internal_token,
         settings.host,
         settings.port,
+        log_directory=settings.log_directory,
     )
 
 

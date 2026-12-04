@@ -13,6 +13,7 @@ from kiribot.infra.playwright import check_playwright
 from kiribot.services.gateway import get_gateway_service
 from kiribot.services.instances import get_instance_service
 from kiribot.services.permissions import get_permission_service
+from kiribot.services.templates import get_template_service
 from kiribot.services.users import get_user_recorder, get_user_service
 
 
@@ -29,6 +30,7 @@ async def manager_lifespan(app: FastAPI, *, bot_app: FastAPI, settings: Settings
         get_user_recorder(),
         get_gateway_service(),
         get_instance_service(),
+        get_template_service(),
     )
     async with AsyncExitStack() as stack:
         for service in services:

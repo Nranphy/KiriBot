@@ -5,6 +5,7 @@ import { Button } from './Button'
 const pages = {
   overview: ['运行概览', '▦'],
   instances: ['实例管理', '▤'],
+  templates: ['模板部署', '▤'],
   permissions: ['权限管理', '⚿'],
 }
 

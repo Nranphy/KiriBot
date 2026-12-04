@@ -1,14 +1,34 @@
-# Python 字节码与虚拟环境
-__pycache__/
-*.py[cod]
+# 本地环境配置，保留示例文件
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Manager 本地配置
+/config/gateway.json
+/config/instances.json
+/config/permissions.json
+/config/template.json
+
+# Manager 运行数据与部署目录
+/data/
+/instances/
+/log/
+/temp/
+
+# Python 虚拟环境与字节码
 .venv/
 venv/
+__pycache__/
+*.py[cod]
 
-# 工具缓存与测试产物
+# 开发工具缓存
 .ruff_cache/
 .pytest_cache/
 .mypy_cache/
 .pyright/
+
+# 测试覆盖率报告
 .coverage
 .coverage.*
 htmlcov/
@@ -19,27 +39,7 @@ build/
 dist/
 *.egg-info/
 
-# 本地环境配置，保留可提交的示例
-.env
-.env.*
-!.env.example
-!.env.*.example
-
-# 本地日志与系统文件
+# 日志与系统文件
 *.log
 .DS_Store
 Thumbs.db
-
-# 本地配置文件
-/config/gateway.json
-/config/instances.json
-/config/permissions.json
-
-# 本地持久化数据
-/data/
-
-# 本地临时文件
-/temp/
-
-# 本地部署的 Instance
-/instances/

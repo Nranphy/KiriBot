@@ -4,6 +4,7 @@ import { LoginPage } from './pages/LoginPage'
 import { InstanceList } from './features/instances/InstanceList'
 import { InstanceStats } from './features/instances/InstanceStats'
 import { Permissions } from './features/permissions/Permissions'
+import { Templates, OperationProgress } from './features/templates/Templates'
 import { useManager } from './hooks/useManager'
 
 /** 按导航与会话状态组合控制台页面。 */
@@ -27,9 +28,11 @@ export function App() {
     onNavigate={navigate} onDisconnect={disconnect}>
     {page === 'overview' && <InstanceStats instances={manager.instances} connected={manager.connected}/>}
     {manager.error && <p role="alert">{manager.error}</p>}
+    <OperationProgress operation={manager.operation} log={manager.operationLog}/>
+    {page === 'templates' && <Templates busy={manager.busy} call={manager.call} run={manager.run} onDeploy={manager.deploy}/>}
     {page === 'permissions' &&
       <Permissions busy={manager.busy} call={manager.call} run={manager.run}/>}
-    {page !== 'permissions' &&
+    {['overview', 'instances'].includes(page) &&
       <InstanceList instances={manager.instances} updated={manager.updated} busy={manager.busy}
         searchable={page === 'instances'} filter={filter} onFilter={setFilter}
         onRefresh={manager.refresh} onAction={manager.operate}/>}

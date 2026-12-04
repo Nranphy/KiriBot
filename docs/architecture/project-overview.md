@@ -10,7 +10,7 @@ KiriBot 是面向单一管理员的机器人服务，支持多聊天平台、多
 
 主应用 Manager 提供管理功能、网关服务和通用工具，为具体的机器人应用提供运行基础。具体插件功能和业务配置由 Instance 自行维护，开发者可以选择框架并独立修改代码。
 
-管理员可从命令行启动 KiriBot 并手动维护 JSON 配置，也可通过 WebUI 操作管理功能。WebUI 初始化、官方模板列表与从模板创建 Instance 的已确认需求见 [WebUI 初始化与配置管理](../requirements/0001-WebUI初始化与配置管理.md)和[官方模板列表与Instance创建](../requirements/0003-官方模板列表与Instance创建.md)。
+管理员可从命令行启动 KiriBot 并手动维护 JSON 配置，也可通过 WebUI 操作管理功能。模板列表与从模板部署 Instance 已提供管理入口，详见[模板部署与准备](templates.md)。完整 WebUI 初始化与模板功能的需求见 [WebUI 初始化与配置管理](../requirements/0001-WebUI初始化与配置管理.md)和[官方模板列表与Instance创建](../requirements/0003-官方模板列表与Instance创建.md)。
 
 ## 核心概念
 

@@ -28,7 +28,7 @@ JSON 配置与数据库按数据职责划分。当前超级管理员和黑名单
 
 管理员 Token 可留空，KiriBot 仍可启动；此时管理 API 返回“尚未配置管理 Token”，WebUI 登录不可用。用户配置 Token 后可使用管理入口。
 
-Instance 当前由 Manager 管理本机 `instances/` 下的目录，代码可从模板复制或由用户自行准备。官方模板列表与创建流程见[对应需求](../requirements/0003-官方模板列表与Instance创建.md)。
+Instance 当前由 Manager 管理本机 `instances/` 下的目录，代码可从模板复制或由用户自行准备。官方模板列表、从模板部署与重新准备见[模板部署与准备](templates.md)。
 
 ### Gateway 与协议接入
 
@@ -45,9 +45,9 @@ Gateway 以连接名分别管理多个外部连接，同一协议可以配置多
 
 ### 管理服务与 Instance
 
-Manager 使用 `instances` 对象的键名作为 Instance ID 和工作目录名。例如，键名 `music` 对应 `instances/music/`。管理员先将模版手动复制到该目录，再在 `config/instances.json` 登记 Instance、启动命令和外部连接名。
+Manager 使用 `instances` 对象的键名作为 Instance ID 和工作目录名。例如，键名 `music` 对应 `instances/music/`。管理员可从模板部署 Instance，也可手动准备该目录并在 `config/instances.json` 登记 Instance、启动命令和外部连接名。
 
-Manager 在 Instance 服务首次构造时读取配置并完成 Pydantic 校验，启动时对标记为 `auto_start` 的 Instance 执行启动命令。连接引用、部署目录和环境变量占位符在启动该 Instance 时校验。单个 Instance 自动启动失败时记录原因并继续启动其他 Instance；手动启动失败时由管理入口返回错误。模版目录不会触发 Instance 初始化。
+Manager 在 Instance 服务首次构造时读取配置并完成 Pydantic 校验。每次启动，包括手动启动、重启和 `auto_start` 自动启动，都先执行 Instance 的准备脚本，成功后再执行启动命令。连接引用、部署目录和环境变量占位符在启动该 Instance 时校验。单个 Instance 自动启动失败时记录原因并继续启动其他 Instance，手动启动失败时由管理入口返回错误。模版目录不会触发 Instance 初始化。
 
 Gateway 从平台事件中提取用户和群聊信息，通过队列异步写入数据库，使存储故障不阻断消息转发。用户由内部 ID 标识，平台身份按平台名与平台用户 ID 关联。权限服务优先检查配置中的黑名单和超级管理员，再按群聊范围、有效期及权限优先级计算数据库授权。
 
@@ -61,9 +61,10 @@ Bot 管理指令要求调用者的最终权限为 `SUPERADMIN`。HTTP 管理入�
 | --- | --- |
 | `Dockerfile`、`docker-compose.yml` | Manager 容器镜像与部署配置。仓库根目录运行 `docker compose up -d --build`，默认通过 `127.0.0.1:8000` 访问。配置、实例和数据分别挂载自宿主机的 `/opt/kiribot/config`、`/opt/kiribot/instances` 和 `/opt/kiribot/data`。 |
 | `src/kiribot/` | Manager 应用包，`__main__.py` 为进程入口。仓库根目录的 `pyproject.toml` 和 `uv.lock` 管理其依赖。 |
-| `config/` | Gateway 连接与 Instance 的配置示例。Manager 的环境变量示例位于根目录 `.env.example`。 |
+| `config/` | Gateway、Instance 和模板列表的配置示例。Manager 的环境变量示例位于根目录 `.env.example`。 |
 | `webui/` | React 管理控制台，使用 Less 管理样式。在该目录执行 `pnpm install --frozen-lockfile` 和 `pnpm dev`。开发服务器将 `/api/` 代理到 Manager（默认 `http://127.0.0.1:8000`，可通过 `KIRIBOT_MANAGER_URL` 修改）。生产部署使用 `pnpm build` 生成的 `dist/`，并在同源反向代理中将 `/api/` 去除前缀后转发给 Manager。 |
 | `templates/nonebot2/` | NoneBot2 模版，维护源码、依赖和测试。 |
+| `log/` | 模板部署与准备日志，可通过核心环境变量调整位置。 |
 | `instances/` | 本机部署的 Instance 工作目录，由管理员准备并独立维护。 |
 | `tests/manager/` | Manager 的管理入口、服务及协议通信测试。 |
 | `docs/` | [文档导航](../README.md)；`standards/` 维护长期规范，`architecture/` 描述当前系统，`requirements/` 记录需求，`decisions/` 保存决策理由。 |
@@ -95,11 +96,13 @@ Playwright Python 库随 Manager 依赖安装。Chromium Headless Shell 为可�
 
 ### 服务配置与生命周期
 
-各服务通过缓存工厂提供进程内单例，服务间依赖由构造参数传入。Gateway、Instance 和权限服务各自管理 JSON 配置，在首次构造时创建缺失的父目录与默认文件，并使用 Pydantic 解析。默认文件内容为 `{}`，采用独占创建以保留已有文件。空文件、空白内容、非法 JSON、Schema 不匹配和文件读写失败均报告路径与原因，并阻止 Manager 启动。
+各服务通过缓存工厂提供进程内单例，服务间依赖由构造参数传入。Gateway、Instance 和权限服务各自管理 JSON 配置，在首次构造时创建缺失的父目录与默认文件，并使用 Pydantic 解析。上述三个服务的默认文件内容为 `{}`，采用独占创建以保留已有文件。空文件、空白内容、非法 JSON、Schema 不匹配和文件读写失败均报告路径与原因，并阻止 Manager 启动。
 
-Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配置。`manager_lifespan` 显式取得数据库、用户服务、用户记录服务、Gateway、Instance 和权限服务，确保配置解析完成，再依次调用数据库、用户服务、权限服务、用户记录服务、Gateway 和 Instance 服务的启动方法，最后进入 Bot 生命周期。每次启动资源前登记关闭操作，退出或启动失败时通过 `AsyncExitStack` 逆序释放资源。权限与用户业务服务提供统一的异步 `start()`、`close()` 方法，目前为空实现。
+Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配置。`manager_lifespan` 显式取得数据库、用户服务、用户记录服务、Gateway、Instance 和权限服务，确保配置解析完成，再依次调用数据库、用户服务、权限服务、用户记录服务、Gateway 和 Instance 服务的启动方法，再启动模板服务，最后进入 Bot 生命周期。每次启动资源前登记关闭操作，退出或启动失败时通过 `AsyncExitStack` 逆序释放资源。权限与用户业务服务提供统一的异步 `start()`、`close()` 方法，目前为空实现。
 
 配置格式在加载时校验，外部连接可达性和 Instance 部署条件在具体操作时校验。手动编辑配置文件后，通过重启 Manager 重新加载。已有的 Instance 环境变量更新接口同时保存文件并更新内存配置，下一次启动 Instance 时生效。
+
+模板服务使用独立的 `config/template.json`，默认生成官方预设配置；启动阶段只检查结构，部署时检查来源目录。关闭 Manager 时先取消模板后台操作并清理准备进程，再关闭 Instance 服务。
 
 ### Session 与事务边界
 

@@ -1,4 +1,4 @@
-"""加载应用配置"""
+"""加载 Manager 核心运行配置"""
 
 from functools import lru_cache
 from pathlib import Path
@@ -9,28 +9,35 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """读取当前工作目录的 .env，环境变量优先"""
+    """读取当前工作目录的 .env，环境变量优先；相对路径以工作目录为基准"""
 
     model_config = SettingsConfigDict(
-        env_prefix="KIRIBOT_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
+        env_prefix='KIRIBOT_',
+        env_file='.env',
+        env_file_encoding='utf-8',
+        extra='ignore',
     )
-    host: str = Field(default="127.0.0.1", min_length=1)
+
+    host: str = Field(default='127.0.0.1', min_length=1)
     """HTTP 服务监听地址，默认仅允许本机访问"""
 
     port: int = Field(default=8000, ge=1, le=65535)
     """HTTP 服务监听端口，范围为 1 至 65535"""
 
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
-    """控制台日志的最低输出级别，同时用于 Loguru 和 Uvicorn"""
-
-    playwright_timeout: float = Field(default=30, gt=0, le=300)
-    """启动时无头浏览器检查的总超时秒数，必须大于零且不超过 300"""
+    admin_token: str = Field(default='', repr=False)
+    """管理接口 Bearer Token，留空时禁用管理 API，WebUI 无法登录"""
 
     gateway_config_path: Path = Path("config/gateway.json")
-    """Gateway JSON 配置路径，相对路径基于工作目录"""
+    """Gateway JSON 配置路径"""
+
+    instances_config_path: Path = Path('config/instances.json')
+    """Instance JSON 配置路径"""
+
+    permissions_config_path: Path = Path('config/permissions.json')
+    """权限 JSON 配置路径"""
+
+    template_config_path: Path = Path('config/template.json')
+    """模板列表 JSON 配置路径"""
 
     database_url: str = Field(
         default="sqlite+aiosqlite:///data/kiribot.db",
@@ -39,14 +46,14 @@ class Settings(BaseSettings):
     )
     """SQLAlchemy 异步数据库连接 URL，当前仅支持 SQLite"""
 
-    instances_config_path: Path = Path("config/instances.json")
-    """Instance JSON 配置路径，相对路径基于工作目录"""
+    log_level: Literal['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] = 'INFO'
+    """控制台日志的最低输出级别，同时用于 Loguru 和 Uvicorn"""
 
-    permissions_config_path: Path = Path('config/permissions.json')
-    """权限 JSON 配置路径，相对路径基于工作目录"""
+    log_directory: Path = Path('log')
+    """模板部署和 Instance 准备操作的日志目录"""
 
-    admin_token: str = Field(default="", repr=False)
-    """管理接口 Bearer Token，留空时禁用管理 API"""
+    playwright_timeout: float = Field(default=30, gt=0, le=300)
+    """浏览器环境检查的超时秒数，必须大于零且不超过 300"""
 
 
 @lru_cache

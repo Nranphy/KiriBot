@@ -301,3 +301,22 @@ def test_environment_management(
             .env
             == {}
         )
+
+
+@pytest.mark.asyncio
+async def test_start_preparation_and_process_share_environment(tmp_path: Path) -> None:
+    service, processes = create_service(tmp_path)
+    service.config.instances["echo-instance"].prepare.command = ["prepare-command"]
+    preparation = AsyncMock()
+    processes.run = preparation
+    status = await service.start_instance("echo-instance")
+    assert status.running and not status.preparing
+    assert preparation.await_args is not None
+    assert processes.start_mock.await_args is not None
+    assert preparation.await_args.args[2] == processes.start_mock.await_args.args[2]
+    environment = preparation.await_args.args[2]
+    assert (
+        service.authenticate_instance(environment["MANAGER_TOKEN"]) == "echo-instance"
+    )
+    assert not service._preparation_tokens
+    await service.close()

@@ -1,8 +1,22 @@
 """Instance 配置与状态模型"""
 
 import re
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Command = Annotated[
+    list[Annotated[str, Field(min_length=1, pattern=r'^[^\x00]+$')]],
+    Field(min_length=1),
+]
+
+
+class PreparationConfig(BaseModel):
+    """Instance 本地准备脚本入口与独立执行时限"""
+
+    model_config = ConfigDict(extra='forbid')
+    command: Command | None = None
+    timeout_seconds: int = Field(default=600, gt=0)
 
 
 class InstanceConfig(BaseModel):
@@ -15,6 +29,8 @@ class InstanceConfig(BaseModel):
     connection: str = Field(min_length=1)
     auto_start: bool = True
     env: dict[str, str] = Field(default_factory=dict)
+    prepare: PreparationConfig = Field(default_factory=PreparationConfig)
+    template_id: str | None = None
 
 
 class InstancesConfig(BaseModel):
@@ -42,3 +58,4 @@ class InstanceStatus(BaseModel):
     connection: str
     running: bool
     pid: int | None = None
+    preparing: bool = False
