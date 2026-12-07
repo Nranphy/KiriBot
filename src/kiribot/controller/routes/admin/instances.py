@@ -16,7 +16,7 @@ from nonebot_plugin_alconna import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
-from kiribot.controller.dependencies.admin import depend_superadmin
+from kiribot.controller.dependencies.auth import depend_superadmin
 from kiribot.models.instances import InstanceStatus
 from kiribot.services.instances import (
     InstanceAlreadyRunningError,

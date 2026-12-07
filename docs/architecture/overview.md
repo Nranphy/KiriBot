@@ -79,7 +79,7 @@ Manager 在 `src/kiribot/` 下先按层组织，各层内部再按业务领域�
 
 | 位置（相对应用包） | 职责与放置约定 |
 | --- | --- |
-| `controller/` | `app.py` 统一负责创建 Manager 应用、初始化 NoneBot 适配器及管理生命周期：按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。两个应用初始化后，`app.py` 中的 `mount_controllers()` 注册管理指令并挂载路由。`routes/health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`routes/admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`routes/gateway/` 统一挂载协议端点。`dependencies/` 集中维护管理认证、Instance 身份、Bot 权限和数据库会话依赖。 |
+| `controller/` | `app.py` 统一负责创建 Manager 应用、初始化 NoneBot 适配器及管理生命周期：按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。两个应用初始化后，`app.py` 中的 `mount_controllers()` 注册管理指令并挂载路由。`routes/health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`routes/admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`routes/gateway/` 统一挂载协议端点。`dependencies/auth.py` 集中维护管理 API 认证、Instance 内部 API 身份与 Bot 权限依赖，函数文档字符串注明适用入口；`dependencies/database.py` 提供数据库会话依赖。 |
 | `services/` | 按领域组织业务规则。`instances/` 负责 Instance 生命周期，`users/` 负责身份记录，`permissions/` 负责授权与有效权限计算。 |
 | `services/gateway/` | 协调外部会话、内部订阅和传输。OneBot v11 与 Satori 的会话处理、协议路由和事件提取分别放在 `onebot11/`、`satori/` 中。 |
 | `clients/` | 封装可供服务复用的底层访问。`database.py` 维护数据库连接和 ORM 模型，`process.py` 封装子进程操作。协议专用客户端随对应 Gateway 协议实现维护。 |
@@ -110,7 +110,7 @@ Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配�
 
 ### Session 与事务边界
 
-数据库单例保存 Engine 和 Session 工厂。HTTP 请求通过 `controller/dependencies/database.py` 的 yield 依赖获取 Session，Controller 使用 `session.begin()` 为业务操作定义事务，依赖退出时关闭 Session。Bot 指令与用户记录后台任务使用数据库的 `transaction()` 创建并释放每次操作的 Session。
+数据库单例保存 Engine 和 Session 工厂。HTTP API 通过 `controller/dependencies/database.py` 的 `get_transaction_session()` 依赖获取事务 Session，使用 `TransactionSession` 注入。依赖内部调用 `transaction()`，正常结束时提交、异常时回滚，并关闭 Session；采用 `scope="function"`，确保发送响应前完成提交。接口函数不再重复开启事务。Bot 指令与用户记录后台任务使用数据库的 `transaction()` 创建并释放每次操作的 Session。
 
 用户和权限服务方法显式接收 Session，内部相关调用复用同一 Session。下层方法可以 flush，但提交与回滚由调用入口负责，因此同一事务中的多个服务调用可以共同成功或回滚。Session 和事务状态不会保存到服务单例中。
 

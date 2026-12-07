@@ -1,4 +1,4 @@
-"""HTTP 请求使用的数据库 Session"""
+"""HTTP API 使用的数据库事务 Session"""
 
 from collections.abc import AsyncGenerator
 from typing import Annotated
@@ -9,12 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kiribot.clients.database import DatabaseClient, get_database_client
 
 
-async def get_session(
+async def get_transaction_session(
     database: Annotated[DatabaseClient, Depends(get_database_client)],
 ) -> AsyncGenerator[AsyncSession]:
-    """提供请求级 Session，事务由 Controller 的业务操作管理"""
-    async with database.sessions() as session:
+    """用于 HTTP API：提供事务 Session，成功时提交、异常时回滚，退出时关闭会话"""
+    async with database.transaction() as session:
         yield session
 
 
-DatabaseSession = Annotated[AsyncSession, Depends(get_session)]
+TransactionSession = Annotated[AsyncSession, Depends(get_transaction_session, scope='function')]

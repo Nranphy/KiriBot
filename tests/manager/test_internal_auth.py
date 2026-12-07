@@ -6,7 +6,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from kiribot.controller.dependencies.internal import require_instance
+from kiribot.controller.dependencies.auth import require_instance
 from kiribot.services.gateway.models import GatewayProtocol, SubscriberKey
 from kiribot.services.gateway.registry import ConnectionRegistry, Subscriber
 from kiribot.services.internal_auth import (

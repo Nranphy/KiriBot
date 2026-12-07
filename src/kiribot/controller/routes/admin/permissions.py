@@ -18,8 +18,8 @@ from nonebot_plugin_alconna import (
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from kiribot.clients.database import get_database_client
-from kiribot.controller.dependencies.admin import depend_superadmin
-from kiribot.controller.dependencies.database import DatabaseSession
+from kiribot.controller.dependencies.auth import depend_superadmin
+from kiribot.controller.dependencies.database import TransactionSession
 from kiribot.models.permissions import (
     IdentityPermissions,
     PermissionRecord,
@@ -65,12 +65,11 @@ class GrantPermissionRequest(PermissionRequest):
 )
 async def get_identity_permissions(
     request: IdentityRequest,
-    session: DatabaseSession,
+    session: TransactionSession,
     service: Annotated[PermissionService, Depends(get_permission_service)],
 ) -> IdentityPermissions:
     try:
-        async with session.begin():
-            return await service.list_identity_permissions(session, request.platform, request.open_user_id)
+        return await service.list_identity_permissions(session, request.platform, request.open_user_id)
     except UserNotFoundError as error:
         raise HTTPException(status_code=404, detail='用户身份不存在') from error
 
@@ -81,19 +80,18 @@ async def get_identity_permissions(
 )
 async def grant_identity_permission(
     request: GrantPermissionRequest,
-    session: DatabaseSession,
+    session: TransactionSession,
     service: Annotated[PermissionService, Depends(get_permission_service)],
 ) -> PermissionRecord:
     try:
-        async with session.begin():
-            return await service.grant_identity(
-                session,
-                request.platform,
-                request.open_user_id,
-                request.permission_type,
-                request.group_ids,
-                request.expired_at,
-            )
+        return await service.grant_identity(
+            session,
+            request.platform,
+            request.open_user_id,
+            request.permission_type,
+            request.group_ids,
+            request.expired_at,
+        )
     except UserNotFoundError as error:
         raise HTTPException(status_code=404, detail='用户身份不存在') from error
     except GroupNotFoundError as error:
@@ -108,17 +106,16 @@ async def grant_identity_permission(
 )
 async def revoke_identity_permission(
     request: PermissionRequest,
-    session: DatabaseSession,
+    session: TransactionSession,
     service: Annotated[PermissionService, Depends(get_permission_service)],
 ) -> Response:
     try:
-        async with session.begin():
-            revoked = await service.revoke_identity(
-                session,
-                request.platform,
-                request.open_user_id,
-                request.permission_type,
-            )
+        revoked = await service.revoke_identity(
+            session,
+            request.platform,
+            request.open_user_id,
+            request.permission_type,
+        )
     except UserNotFoundError as error:
         raise HTTPException(status_code=404, detail='用户身份不存在') from error
     if not revoked:
