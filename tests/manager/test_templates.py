@@ -540,7 +540,7 @@ def test_list_api_returns_merged_defaults(
         "PORT": "9000",
         "GATEWAY_URL": "{{{gateway_url:onebot_v11,}}}",
     }
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     app = create_app()
     app.dependency_overrides[get_template_service] = lambda: service
     with TestClient(

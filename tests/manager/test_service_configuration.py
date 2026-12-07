@@ -47,10 +47,10 @@ def test_permission_config_is_validated_before_resources_start(
     path = tmp_path / "permissions.json"
     path.write_text("")
     monkeypatch.setenv("KIRIBOT_PERMISSIONS_CONFIG_PATH", str(path))
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     database = AsyncMock()
     monkeypatch.setattr(
-        "kiribot.controller.lifespan.get_database_client", lambda: database
+        "kiribot.controller.app.get_database_client", lambda: database
     )
     with pytest.raises(ValueError, match="permissions.json"), TestClient(create_app()):
         pass

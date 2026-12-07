@@ -79,7 +79,7 @@ Manager 在 `src/kiribot/` 下先按层组织，各层内部再按业务领域�
 
 | 位置（相对应用包） | 职责与放置约定 |
 | --- | --- |
-| `controller/` | `app.py` 创建应用，`bot.py` 初始化 NoneBot 适配器。两个应用初始化后，`loader.py` 注册管理指令并挂载路由。`lifespan.py` 按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。`health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`gateway/` 统一挂载协议端点。 |
+| `controller/` | `app.py` 统一负责创建 Manager 应用、初始化 NoneBot 适配器及管理生命周期：按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。两个应用初始化后，`app.py` 中的 `mount_controllers()` 注册管理指令并挂载路由。`health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`gateway/` 统一挂载协议端点。 |
 | `services/` | 按领域组织业务规则。`instances/` 负责 Instance 生命周期，`users/` 负责身份记录，`permissions/` 负责授权与有效权限计算。 |
 | `services/gateway/` | 协调外部会话、内部订阅和传输。OneBot v11 与 Satori 的会话处理、协议路由和事件提取分别放在 `onebot11/`、`satori/` 中。 |
 | `clients/` | 封装可供服务复用的底层访问。`database.py` 维护数据库连接和 ORM 模型，`process.py` 封装子进程操作。协议专用客户端随对应 Gateway 协议实现维护。 |
@@ -92,7 +92,11 @@ Manager 在 `src/kiribot/` 下先按层组织，各层内部再按业务领域�
 
 ### 浏览器运行环境
 
+`check_playwright()`、`screenshot_html()` 和 `configure_logging()` 在函数内部通过 `get_settings()` 读取配置。浏览器检查与 HTML 截图默认使用 `KIRIBOT_PLAYWRIGHT_TIMEOUT`，默认 30 秒，配置值必须大于零且不超过 300 秒。`screenshot_html()` 可通过关键字参数 `timeout` 覆盖超时，单位为秒，必须大于零；未传入或传入 `None` 时读取配置。截图超时覆盖整个渲染流程。
+
 Playwright Python 库随 Manager 依赖安装。Chromium Headless Shell 为可选组件，可通过 `uv run playwright install chromium --only-shell` 安装，Linux 还需准备浏览器系统依赖。Manager 启动时只检查当前版本浏览器文件是否存在，检查失败记录 WARN 并继续启动。HTML 渲染函数每次调用时重新检查，缺失时抛出包含安装命令的异常；安装完成后可直接重试。浏览器实际启动失败时，异常保留原始错误并提示检查系统依赖。
+
+`screenshot_html` 支持通过关键字参数 `width`、`resolution` 覆盖默认截图宽度和渲染分辨率；未传入的参数分别读取 `KIRIBOT_PLAYWRIGHT_WIDTH`（默认 720 CSS 像素）和 `KIRIBOT_PLAYWRIGHT_RESOLUTION`（默认 300 DPI），均须大于零。分辨率通过 `resolution / 96` 设置设备像素倍率，页面无横向溢出时默认输出宽度为 2250 像素，不写入 PNG 打印 DPI 元数据。使用 `full_page=True` 截取整个可滚动页面。视口高度保持 720 CSS 像素，用于页面布局（例如 `vh` 单位），不限制长页面的截图高度。配置修改后重启 Manager 生效。
 
 ### 服务配置与生命周期
 
@@ -122,6 +126,6 @@ Docker 健康检查执行 `scripts/healthcheck.py`，仅从进程环境变量 `K
 
 升级时，外部协议端连接地址须从 `/gateway/...` 改为 `/api/gateway/...`，手写管理 API 地址也须添加 `/api`。Manager 为 Bot 和 Instance 生成的网关地址已包含新前缀，既有实例中手写的固定 URL 需要自行调整。
 
-NoneBot 应用仅用于生命周期管理，不挂载 `/api/manager`，也不直接暴露适配器自带的 HTTP 或反向 WebSocket 入口。Manager 的 Bot 作为内部客户端主动连接 `/api/gateway/internal/manager/...`；其中 `manager` 是客户端 ID，机器人命令经 Gateway 传入 NoneBot 处理。`manager_lifespan` 显式启动和关闭 NoneBot 生命周期，确保这些连接正确建立及清理。
+NoneBot 应用仅用于生命周期管理，不挂载 `/api/manager`，也不直接暴露适配器自带的 HTTP 或反向 WebSocket 入口。Manager 的 Bot 作为内部客户端主动连接 `/api/gateway/internal/manager/...`；其中 `manager` 是客户端 ID，机器人命令经 Gateway 传入 NoneBot 处理。`create_app()` 先初始化 NoneBot；`manager_lifespan` 内部通过 `nonebot.get_asgi()` 获取已初始化的应用，显式启动和关闭其生命周期，确保这些连接正确建立及清理。
 
 内部 Gateway 客户端标识使用 `instance:<ID>` 或 `manager`，凭据必须与对应身份匹配。实例自然退出、停止及启动失败会撤销凭据并关闭该运行的 Gateway 订阅。详见[实例环境变量与内部认证](instance-environment.md)。

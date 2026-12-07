@@ -17,7 +17,7 @@ def test_frontend_and_api_routes(
     """静态文件不能覆盖 API，旧地址不再提供后端接口，健康检查公开"""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("KIRIBOT_ADMIN_TOKEN", token)
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     dist = tmp_path / "webui" / "dist"
     (dist / "assets").mkdir(parents=True)
     (dist / "api").mkdir()

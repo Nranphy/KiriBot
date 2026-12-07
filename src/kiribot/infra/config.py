@@ -53,7 +53,13 @@ class Settings(BaseSettings):
     """模板部署和 Instance 准备操作的日志目录"""
 
     playwright_timeout: float = Field(default=30, gt=0, le=300)
-    """浏览器环境检查的超时秒数，必须大于零且不超过 300"""
+    """浏览器环境检查与 HTML 截图的超时秒数，必须大于零且不超过 300"""
+
+    playwright_width: int = Field(default=720, gt=0)
+    """HTML 截图默认视口宽度，单位为 CSS 像素，必须大于零"""
+
+    playwright_resolution: int = Field(default=300, gt=0)
+    """HTML 截图默认渲染分辨率，单位为 DPI，必须大于零"""
 
 
 @lru_cache

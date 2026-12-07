@@ -204,7 +204,7 @@ def test_instance_management_routes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     monkeypatch.setenv(
         "KIRIBOT_GATEWAY_CONFIG_PATH", str(tmp_path / "missing-gateway.json")
     )
@@ -228,7 +228,7 @@ def test_instance_status_and_lifecycle_routes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     service, process_client = create_service(tmp_path)
     app = create_app()
     app.dependency_overrides[get_instance_service] = lambda: service
@@ -265,7 +265,7 @@ def test_instance_status_and_lifecycle_routes(
 def test_environment_management(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     monkeypatch.setenv("KIRI_SOURCE", "manager")
     service, processes = create_service(tmp_path)
     path = tmp_path / "instances.json"

@@ -33,7 +33,7 @@ def test_database_url_can_be_configured(monkeypatch: pytest.MonkeyPatch) -> None
 def test_health_and_only_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     check = AsyncMock()
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", check)
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", check)
     app = create_app()
     with TestClient(
         app, headers={"Authorization": "Bearer test-admin-token"}
@@ -43,7 +43,7 @@ def test_health_and_only_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
         }
         for path in ("/docs", "/redoc", "/openapi.json", "/"):
             assert client.get(path).status_code == 404
-    check.assert_awaited_once()
+    check.assert_awaited_once_with()
 
 
 def test_missing_browser_allows_startup(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -60,11 +60,11 @@ def test_missing_browser_allows_startup(monkeypatch: pytest.MonkeyPatch) -> None
 def test_database_failure_blocks_startup_and_releases_resources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     database = AsyncMock()
     database.start.side_effect = RuntimeError("database unavailable")
     monkeypatch.setattr(
-        "kiribot.controller.lifespan.get_database_client",
+        "kiribot.controller.app.get_database_client",
         lambda: database,
     )
     gateway = get_gateway_service()

@@ -83,7 +83,7 @@ def test_permission_management_routes(
 
     group_id = asyncio.run(prepare())
     service = PermissionService()
-    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
     app = create_app()
     app.dependency_overrides[get_permission_service] = lambda: service
     app.dependency_overrides[get_database_client] = lambda: database
