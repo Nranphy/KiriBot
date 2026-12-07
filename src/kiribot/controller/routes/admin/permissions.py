@@ -18,8 +18,8 @@ from nonebot_plugin_alconna import (
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from kiribot.clients.database import get_database_client
-from kiribot.controller.admin.dependencies import depend_superadmin
-from kiribot.controller.database import DatabaseSession
+from kiribot.controller.dependencies.admin import depend_superadmin
+from kiribot.controller.dependencies.database import DatabaseSession
 from kiribot.models.permissions import (
     IdentityPermissions,
     PermissionRecord,

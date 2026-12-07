@@ -79,7 +79,7 @@ Manager 在 `src/kiribot/` 下先按层组织，各层内部再按业务领域�
 
 | 位置（相对应用包） | 职责与放置约定 |
 | --- | --- |
-| `controller/` | `app.py` 统一负责创建 Manager 应用、初始化 NoneBot 适配器及管理生命周期：按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。两个应用初始化后，`app.py` 中的 `mount_controllers()` 注册管理指令并挂载路由。`health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`gateway/` 统一挂载协议端点。 |
+| `controller/` | `app.py` 统一负责创建 Manager 应用、初始化 NoneBot 适配器及管理生命周期：按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。两个应用初始化后，`app.py` 中的 `mount_controllers()` 注册管理指令并挂载路由。`routes/health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`routes/admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`routes/gateway/` 统一挂载协议端点。`dependencies/` 集中维护管理认证、Instance 身份、Bot 权限和数据库会话依赖。 |
 | `services/` | 按领域组织业务规则。`instances/` 负责 Instance 生命周期，`users/` 负责身份记录，`permissions/` 负责授权与有效权限计算。 |
 | `services/gateway/` | 协调外部会话、内部订阅和传输。OneBot v11 与 Satori 的会话处理、协议路由和事件提取分别放在 `onebot11/`、`satori/` 中。 |
 | `clients/` | 封装可供服务复用的底层访问。`database.py` 维护数据库连接和 ORM 模型，`process.py` 封装子进程操作。协议专用客户端随对应 Gateway 协议实现维护。 |
@@ -110,7 +110,7 @@ Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配�
 
 ### Session 与事务边界
 
-数据库单例保存 Engine 和 Session 工厂。HTTP 请求通过 `controller/database.py` 的 yield 依赖获取 Session，Controller 使用 `session.begin()` 为业务操作定义事务，依赖退出时关闭 Session。Bot 指令与用户记录后台任务使用数据库的 `transaction()` 创建并释放每次操作的 Session。
+数据库单例保存 Engine 和 Session 工厂。HTTP 请求通过 `controller/dependencies/database.py` 的 yield 依赖获取 Session，Controller 使用 `session.begin()` 为业务操作定义事务，依赖退出时关闭 Session。Bot 指令与用户记录后台任务使用数据库的 `transaction()` 创建并释放每次操作的 Session。
 
 用户和权限服务方法显式接收 Session，内部相关调用复用同一 Session。下层方法可以 flush，但提交与回滚由调用入口负责，因此同一事务中的多个服务调用可以共同成功或回滚。Session 和事务状态不会保存到服务单例中。
 
@@ -120,7 +120,7 @@ Dockerfile 内完成前端构建，无需宿主机预装 Node.js。根目录 `sc
 
 Compose 使用 `KIRIBOT_PORT` 同时设置容器监听端口及端口映射的两端，默认 8000；发布地址仍由 `KIRIBOT_PUBLISH_HOST` 控制。直接使用 `docker run` 时，映射目标端口必须与实际监听端口一致。前端以相对 `/api/` 路径请求当前页面所在地址，无需编译时配置端口。
 
-Manager 的 `mount_controllers` 统一挂载路由：后端路由组位于 `/api`，包括管理接口、公开健康检查、`/api/gateway/` 和预留的 `/api/internal/`。前端路由定义在 `controller/webui.py`，由 `create_webui_router` 创建并在 `mount_controllers` 中最后注册，通过普通 GET、HEAD 路由查找工作目录下 `webui/dist/` 中的文件，`/` 返回首页，文件不存在则 404，不把任意路径回退到首页，也不修改 `app.router.default`。`/api` 下的请求由后端路由组处理，404、405 和 WebSocket 行为不会进入前端路由。缺少构建产物不影响后端启动。
+Manager 的 `mount_controllers` 统一挂载路由：后端路由组位于 `/api`，包括管理接口、公开健康检查、`/api/gateway/` 和预留的 `/api/internal/`。前端路由定义在 `controller/routes/webui.py`，由 `create_webui_router` 创建并在 `mount_controllers` 中最后注册，通过普通 GET、HEAD 路由查找工作目录下 `webui/dist/` 中的文件，`/` 返回首页，文件不存在则 404，不把任意路径回退到首页，也不修改 `app.router.default`。`/api` 下的请求由后端路由组处理，404、405 和 WebSocket 行为不会进入前端路由。缺少构建产物不影响后端启动。
 
 Docker 健康检查执行 `scripts/healthcheck.py`，仅从进程环境变量 `KIRIBOT_HOST` 和 `KIRIBOT_PORT` 读取地址与端口，未设置时分别使用 `127.0.0.1` 和 `8000`，不导入应用包或读取 `.env`，直接访问本机公开 `/api/health`，不经过 HTTP 代理，也不依赖管理员 Token。未配置 Token 时服务仍健康，但受保护的管理 API 返回 503。如果仅在容器内 `.env` 中修改监听地址或端口，还需将相同值传入容器环境供健康检查使用。
 

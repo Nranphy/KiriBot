@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from websockets.asyncio.server import ServerConnection, serve
 
-from kiribot.controller.gateway import router
+from kiribot.controller.routes.gateway import router
 from kiribot.models.gateway import GatewayConfig
 from kiribot.services.gateway import GatewayService, get_gateway_service
 from kiribot.services.gateway.models import ConnectionState, GatewayProtocol

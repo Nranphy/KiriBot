@@ -89,11 +89,11 @@ async def manager_lifespan(app: FastAPI) -> AsyncGenerator[None]:
 def mount_controllers(app: FastAPI) -> None:
     """在应用初始化后挂载所有路由"""
     # 此处导入将自动注册 NoneBot 管理指令，依赖 NoneBot 应用已初始化
-    from kiribot.controller.admin import router as admin_router
-    from kiribot.controller.gateway import router as gateway_router
-    from kiribot.controller.health import router as health_router
-    from kiribot.controller.internal import router as internal_router
-    from kiribot.controller.webui import create_webui_router
+    from kiribot.controller.routes.admin import router as admin_router
+    from kiribot.controller.routes.gateway import router as gateway_router
+    from kiribot.controller.routes.health import router as health_router
+    from kiribot.controller.routes.internal import router as internal_router
+    from kiribot.controller.routes.webui import create_webui_router
 
     # 后端路由
     api_router = APIRouter(dependency_overrides_provider=app)

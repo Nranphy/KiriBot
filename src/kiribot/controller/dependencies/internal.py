@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
-from kiribot.controller.auth import bearer
+from kiribot.controller.dependencies.auth import bearer
 from kiribot.services.internal_auth import (
     InternalAuthService,
     get_internal_auth_service,

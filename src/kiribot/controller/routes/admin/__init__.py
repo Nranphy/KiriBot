@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
-from kiribot.controller.auth import require_admin_token
+from kiribot.controller.dependencies.auth import require_admin_token
 
 from .instances import router as instances_router
 from .permissions import router as permissions_router
