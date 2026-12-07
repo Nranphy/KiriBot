@@ -27,9 +27,15 @@ async def test_public_health_and_protected_management_commands(
         encoding="utf-8",
     )
     monkeypatch.setenv("KIRIBOT_PERMISSIONS_CONFIG_PATH", str(permissions_path))
-    create_app()
+    monkeypatch.setattr("kiribot.controller.app.check_playwright", AsyncMock())
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        await _check_commands(monkeypatch)
+
+
+async def _check_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """在真实应用生命周期中验证公开与受保护的 Bot 指令"""
     database = get_database_client()
-    await database.start()
     async with database.transaction() as session:
         await get_user_service().record(
             session,
@@ -55,27 +61,24 @@ async def test_public_health_and_protected_management_commands(
         ("/permission revoke qq 654321 ADMIN", "已撤销 ADMIN"),
         ("/permission list qq 654321", "全局最终权限：USER"),
     )
-    try:
-        for message_id, (command, _) in enumerate(commands, start=1):
-            for user_id in (999999, 123456):
-                event = PrivateMessageEvent.model_validate(
-                    {
-                        "time": 0,
-                        "self_id": 10000,
-                        "post_type": "message",
-                        "message_type": "private",
-                        "sub_type": "friend",
-                        "message_id": message_id,
-                        "user_id": user_id,
-                        "message": command,
-                        "raw_message": command,
-                        "font": 0,
-                        "sender": {"user_id": user_id},
-                    }
-                )
-                await handle_event(bot, event)
-    finally:
-        await database.close()
+    for message_id, (command, _) in enumerate(commands, start=1):
+        for user_id in (999999, 123456):
+            event = PrivateMessageEvent.model_validate(
+                {
+                    "time": 0,
+                    "self_id": 10000,
+                    "post_type": "message",
+                    "message_type": "private",
+                    "sub_type": "friend",
+                    "message_id": message_id,
+                    "user_id": user_id,
+                    "message": command,
+                    "raw_message": command,
+                    "font": 0,
+                    "sender": {"user_id": user_id},
+                }
+            )
+            await handle_event(bot, event)
     assert send.await_count == len(commands) * 2
     calls = [str(call) for call in send.await_args_list]
     for index, (command, success_message) in enumerate(commands):

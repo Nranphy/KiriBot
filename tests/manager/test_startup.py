@@ -82,3 +82,75 @@ def test_database_failure_blocks_startup_and_releases_resources(
     database.close.assert_awaited_once()
     recorder.start.assert_not_awaited()
     gateway.start.assert_not_awaited()
+
+
+def test_create_app_does_not_initialize_bot() -> None:
+    """在全新进程中验证创建 API 应用不会导入 Bot 指令或初始化 Driver"""
+    import subprocess
+    import sys
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, nonebot; "
+                "from kiribot.controller.app import create_app; "
+                "create_app(); "
+                "assert nonebot._driver is None; "
+                "assert 'kiribot.controller.bot' not in sys.modules; "
+                "assert 'nonebot_plugin_alconna' not in sys.modules"
+            ),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_bot_initialization_failure_closes_started_services(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bot 初始化发生在服务启动后，失败时仍逆序关闭全部服务"""
+    from kiribot.controller import app as application
+
+    events: list[str] = []
+
+    class Service:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        async def start(self) -> None:
+            events.append(f"start:{self.name}")
+
+        async def close(self) -> None:
+            events.append(f"close:{self.name}")
+
+    names = [
+        "get_internal_auth_service",
+        "get_database_client",
+        "get_user_service",
+        "get_permission_service",
+        "get_user_recorder",
+        "get_gateway_service",
+        "get_instance_service",
+        "get_template_service",
+    ]
+    for name in names:
+        service = Service(name)
+        monkeypatch.setattr(application, name, lambda service=service: service)
+    monkeypatch.setattr(application, "check_playwright", AsyncMock())
+
+    def fail() -> None:
+        assert events == [f"start:{name}" for name in names]
+        raise RuntimeError("bot initialization failed")
+
+    monkeypatch.setattr(application, "initialize_nonebot", fail)
+    app = create_app()
+    with pytest.raises(RuntimeError, match="bot initialization failed"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("初始化失败后不应进入服务阶段")
+    assert events == [f"start:{name}" for name in names] + [
+        f"close:{name}" for name in reversed(names)
+    ]

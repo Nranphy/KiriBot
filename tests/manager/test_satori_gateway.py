@@ -7,7 +7,7 @@ from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from kiribot.controller.routes.gateway import router
+from kiribot.controller.api.gateway import router
 from kiribot.models.gateway import GatewayConfig
 from kiribot.services.gateway import GatewayService, get_gateway_service
 from kiribot.services.gateway.models import GatewayProtocol, SubscriberKey

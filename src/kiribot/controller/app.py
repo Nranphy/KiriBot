@@ -22,8 +22,8 @@ from kiribot.services.templates import get_template_service
 from kiribot.services.users import get_user_recorder, get_user_service
 
 
-def initialize_nonebot() -> None:
-    """读取 Manager 配置，初始化 NoneBot 并注册主动连接 Gateway 的适配器"""
+def initialize_nonebot() -> FastAPI:
+    """服务启动后初始化 NoneBot 并注册 Matcher"""
     settings = get_settings()
     gateway = get_gateway_service()
     gateway_host = local_url_host(settings.host)
@@ -55,6 +55,11 @@ def initialize_nonebot() -> None:
     for adapter in (OneBotAdapter, SatoriAdapter):
         driver.register_adapter(adapter)
 
+    # 导入自动注册 Matcher
+    from kiribot.controller import bot
+
+    return nonebot.get_asgi()
+
 
 @asynccontextmanager
 async def manager_lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -79,7 +84,7 @@ async def manager_lifespan(app: FastAPI) -> AsyncGenerator[None]:
             stack.push_async_callback(service.close)
             await service.start()
         # NoneBot 单例
-        bot_app: FastAPI = nonebot.get_asgi()
+        bot_app: FastAPI = initialize_nonebot()
         await stack.enter_async_context(bot_app.router.lifespan_context(bot_app))
         logger.info('启动检查通过，Manager 已就绪')
         yield
@@ -88,19 +93,11 @@ async def manager_lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 def mount_controllers(app: FastAPI) -> None:
     """在应用初始化后挂载所有路由"""
-    # 此处导入将自动注册 NoneBot 管理指令，依赖 NoneBot 应用已初始化
-    from kiribot.controller.routes.admin import router as admin_router
-    from kiribot.controller.routes.gateway import router as gateway_router
-    from kiribot.controller.routes.health import router as health_router
-    from kiribot.controller.routes.internal import router as internal_router
-    from kiribot.controller.routes.webui import create_webui_router
+    from kiribot.controller.api import router
+    from kiribot.controller.webui import create_webui_router
 
-    # 后端路由
     api_router = APIRouter(dependency_overrides_provider=app)
-    api_router.include_router(health_router)
-    api_router.include_router(admin_router)
-    api_router.include_router(internal_router)
-    api_router.include_router(gateway_router)
+    api_router.include_router(router)
     app.mount('/api', api_router)
 
     # 前端路由
@@ -108,9 +105,8 @@ def mount_controllers(app: FastAPI) -> None:
 
 
 def create_app() -> FastAPI:
-    """初始化 Manager 与 NoneBot 生命周期，挂载 API 和前端路由"""
+    """创建主程序应用"""
     configure_logging()
-    initialize_nonebot()
     app = FastAPI(
         title='KiriBot Manager',
         lifespan=manager_lifespan,

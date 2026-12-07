@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from kiribot.controller.routes.admin.instances import InstanceRequest
+from kiribot.controller.api.admin.instances import InstanceRequest
 from kiribot.models.templates import (
     DeployRequest,
     TemplateConfig,

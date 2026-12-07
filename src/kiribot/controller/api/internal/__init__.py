@@ -2,4 +2,4 @@
 
 from fastapi import APIRouter
 
-router = APIRouter(prefix="/internal")
+router = APIRouter(prefix='/internal')

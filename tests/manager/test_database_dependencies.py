@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kiribot.clients.database import DatabaseClient, get_database_client
-from kiribot.controller.dependencies.database import TransactionSession
+from kiribot.controller.api.dependencies.database import TransactionSession
 
 
 @pytest.mark.asyncio
