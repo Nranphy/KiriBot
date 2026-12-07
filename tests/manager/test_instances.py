@@ -112,7 +112,7 @@ async def test_manager_starts_instance_with_gateway_environment(tmp_path: Path) 
         {
             **{k: v for k, v in os.environ.items() if k != "KIRIBOT_ADMIN_TOKEN"},
             "GATEWAY_URL": (
-                "ws://127.0.0.1:8000/gateway/internal/"
+                "ws://127.0.0.1:8000/api/gateway/internal/"
                 "echo-instance/napcat-1/onebot/v11/ws"
             ),
             "GATEWAY_TOKEN": "runtime-secret",
@@ -194,8 +194,8 @@ def test_instance_management_routes(
     with TestClient(
         create_app(), headers={"Authorization": "Bearer test-admin-token"}
     ) as client:
-        assert client.post("/instances/list").json() == []
-        response = client.post("/instances/start", json={"instance_id": "missing"})
+        assert client.post("/api/instances/list").json() == []
+        response = client.post("/api/instances/start", json={"instance_id": "missing"})
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Instance 不存在"}
@@ -214,12 +214,12 @@ def test_instance_status_and_lifecycle_routes(
         app, headers={"Authorization": "Bearer test-admin-token"}
     ) as client:
         body = {"instance_id": "echo-instance"}
-        assert client.post("/instances/status", params=body).status_code == 422
-        stopped = client.post("/instances/status", json=body)
-        started = client.post("/instances/start", json=body)
-        restarted = client.post("/instances/restart", json=body)
-        stopped_again = client.post("/instances/stop", json=body)
-        restart_stopped = client.post("/instances/restart", json=body)
+        assert client.post("/api/instances/status", params=body).status_code == 422
+        stopped = client.post("/api/instances/status", json=body)
+        started = client.post("/api/instances/start", json=body)
+        restarted = client.post("/api/instances/restart", json=body)
+        stopped_again = client.post("/api/instances/stop", json=body)
+        restart_stopped = client.post("/api/instances/restart", json=body)
 
     assert stopped.status_code == 200
     assert not stopped.json()["running"]
@@ -255,7 +255,7 @@ def test_environment_management(
 
         def preview(method: str, *args: str):
             return client.post(
-                "/instances/env/preview", json={**body, "method": method, "args": args}
+                "/api/instances/env/preview", json={**body, "method": method, "args": args}
             )
 
         assert preview("env", "KIRI_SOURCE").json() == {"value": "manager"}
@@ -265,10 +265,10 @@ def test_environment_management(
             "value": None,
         }
         assert (
-            client.post("/instances/env/update", json={**body, "env": env}).status_code
+            client.post("/api/instances/env/update", json={**body, "env": env}).status_code
             == 200
         )
-        assert client.post("/instances/env/get", json=body).json() == {
+        assert client.post("/api/instances/env/get", json=body).json() == {
             **body,
             "env": env,
         }
@@ -278,7 +278,7 @@ def test_environment_management(
             .env
             == env
         )
-        assert client.post("/instances/start", json=body).status_code == 200
+        assert client.post("/api/instances/start", json=body).status_code == 200
         launch = processes.start_mock.await_args
         assert launch is not None
         child_env = launch.args[2]
@@ -290,9 +290,9 @@ def test_environment_management(
         else:
             assert child_env["CaseKey"] == "one"
         assert "KIRIBOT_ADMIN_TOKEN" not in child_env
-        assert client.post("/instances/env/update", json=body).status_code == 422
+        assert client.post("/api/instances/env/update", json=body).status_code == 422
         assert (
-            client.post("/instances/env/update", json={**body, "env": {}}).status_code
+            client.post("/api/instances/env/update", json={**body, "env": {}}).status_code
             == 200
         )
         assert (

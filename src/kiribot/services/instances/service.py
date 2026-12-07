@@ -399,7 +399,7 @@ class InstanceService:
 
     def _gateway_url(self, instance_id: str, instance: InstanceConfig) -> str:
         return (
-            f'ws://{self.gateway_host}:{self.gateway_port}/gateway/internal/'
+            f'ws://{self.gateway_host}:{self.gateway_port}/api/gateway/internal/'
             f'{instance_id}/{instance.connection}/onebot/v11/ws'
         )
 

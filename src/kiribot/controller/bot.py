@@ -11,11 +11,11 @@ from kiribot.services.gateway import get_gateway_service
 
 
 def initialize_nonebot(settings: Settings) -> FastAPI:
-    """初始化 NoneBot 及协议 Adapter，返回其 ASGI 应用"""
+    """初始化主动连接 Gateway 的 NoneBot 适配器，返回供生命周期管理的应用"""
     gateway = get_gateway_service()
     gateway_host = gateway_url_host(settings.host)
     onebot_clients = {
-        f'ws://{gateway_host}:{settings.port}/gateway/internal/manager/{name}/onebot/v11/ws'
+        f'ws://{gateway_host}:{settings.port}/api/gateway/internal/manager/{name}/onebot/v11/ws'
         for name, config in gateway.config.external.items()
         if config.protocol == 'onebot_v11'
     }
@@ -23,7 +23,7 @@ def initialize_nonebot(settings: Settings) -> FastAPI:
         {
             'host': gateway_host,
             'port': settings.port,
-            'path': f'gateway/internal/manager/{name}/satori',
+            'path': f'api/gateway/internal/manager/{name}/satori',
             'token': gateway.internal_token,
         }
         for name, config in gateway.config.external.items()

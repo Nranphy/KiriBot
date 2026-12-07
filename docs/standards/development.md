@@ -40,7 +40,7 @@ JavaScript 的函数和变量使用 `camelCase`，类使用 `PascalCase`。沿�
 
 ### 接口风格
 
-健康检查使用 `GET /health`，无需请求体。
+后端 HTTP 与 WebSocket 接口统一使用 `/api` 前缀。健康检查使用 `GET /api/health`，无需请求体或 Token。
 
 其余项目自定义 HTTP API 均使用 `POST`，包括查询操作。路径表示具体操作，所有业务参数都放在请求体中。资源标识、筛选条件和分页参数也遵循这一约定。
 

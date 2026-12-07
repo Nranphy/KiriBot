@@ -30,14 +30,15 @@ def test_database_url_can_be_configured(monkeypatch: pytest.MonkeyPatch) -> None
     assert Settings().database_url == database_url
 
 
-def test_health_and_only_route(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_health_and_only_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
     check = AsyncMock()
     monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", check)
     app = create_app()
     with TestClient(
         app, headers={"Authorization": "Bearer test-admin-token"}
     ) as client:
-        assert client.get("/health").json() == {
+        assert client.get("/api/health").json() == {
             "status": "ok",
         }
         for path in ("/docs", "/redoc", "/openapi.json", "/"):
@@ -53,7 +54,7 @@ def test_missing_browser_allows_startup(monkeypatch: pytest.MonkeyPatch) -> None
     with TestClient(
         create_app(), headers={"Authorization": "Bearer test-admin-token"}
     ) as client:
-        assert client.get("/health").status_code == 200
+        assert client.get("/api/health").status_code == 200
 
 
 def test_database_failure_blocks_startup_and_releases_resources(

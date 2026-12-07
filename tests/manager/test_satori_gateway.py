@@ -44,12 +44,12 @@ def create_client(online: bool = True) -> tuple[TestClient, GatewayService]:
     app = FastAPI()
     app.state.gateway = gateway
     app.dependency_overrides[get_gateway_service] = lambda: gateway
-    app.include_router(router)
+    app.include_router(router, prefix="/api")
     return TestClient(app), gateway
 
 
 def events() -> str:
-    return "/gateway/internal/weather/chronocat/satori/v1/events"
+    return "/api/gateway/internal/weather/chronocat/satori/v1/events"
 
 
 def test_internal_handshake_and_heartbeat() -> None:

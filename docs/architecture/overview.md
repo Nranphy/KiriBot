@@ -51,7 +51,7 @@ Manager 在 Instance 服务首次构造时读取配置并完成 Pydantic 校验�
 
 Gateway 从平台事件中提取用户和群聊信息，通过队列异步写入数据库，使存储故障不阻断消息转发。用户由内部 ID 标识，平台身份按平台名与平台用户 ID 关联。权限服务优先检查配置中的黑名单和超级管理员，再按群聊范围、有效期及权限优先级计算数据库授权。
 
-Bot 管理指令要求调用者的最终权限为 `SUPERADMIN`。HTTP 管理入口通过管理员 Bearer Token 鉴权。
+Bot `/health` 命令公开可用，其他管理指令要求调用者的最终权限为 `SUPERADMIN`。HTTP 管理入口通过管理员 Bearer Token 鉴权；`GET /api/health` 是公开健康检查，仅返回服务状态。
 
 ## 目录结构
 
@@ -59,10 +59,10 @@ Bot 管理指令要求调用者的最终权限为 `SUPERADMIN`。HTTP 管理入�
 
 | 位置 | 存放内容 |
 | --- | --- |
-| `Dockerfile`、`docker-compose.yml` | Manager 容器镜像与部署配置。仓库根目录运行 `docker compose up -d --build`，默认通过 `127.0.0.1:8000` 访问。配置、实例和数据分别挂载自宿主机的 `/opt/kiribot/config`、`/opt/kiribot/instances` 和 `/opt/kiribot/data`。 |
+| `Dockerfile`、`docker-compose.yml` | Manager、WebUI 和官方模板的一体化镜像及部署配置。在 Node.js 阶段构建前端，再将产物复制到 Python 运行阶段；运行镜像包含 Git 和模板代码，排除本地依赖与敏感配置。仓库根目录运行 `docker compose up -d --build`，默认通过 `127.0.0.1:8000` 访问。配置、实例和数据分别使用 Docker 命名卷 `config`、`instances` 和 `data`，挂载到容器的 `/app/config`、`/app/instances` 和 `/app/data`；实际存储位置由 Docker 管理。 |
 | `src/kiribot/` | Manager 应用包，`__main__.py` 为进程入口。仓库根目录的 `pyproject.toml` 和 `uv.lock` 管理其依赖。 |
 | `config/` | Gateway、Instance 和模板列表的配置示例。Manager 的环境变量示例位于根目录 `.env.example`。 |
-| `webui/` | React 管理控制台，使用 Less 管理样式。在该目录执行 `pnpm install --frozen-lockfile` 和 `pnpm dev`。开发服务器将 `/api/` 代理到 Manager（默认 `http://127.0.0.1:8000`，可通过 `KIRIBOT_MANAGER_URL` 修改）。生产部署使用 `pnpm build` 生成的 `dist/`，并在同源反向代理中将 `/api/` 去除前缀后转发给 Manager。 |
+| `webui/` | React 管理控制台，使用 Less 管理样式。在该目录执行 `pnpm install --frozen-lockfile` 和 `pnpm dev`。开发服务器保留 `/api/` 前缀代理到 Manager（默认 `http://127.0.0.1:8000`，可通过 `KIRIBOT_MANAGER_URL` 修改）。生产构建在 Dockerfile 中直接执行 `pnpm --dir webui build`，Manager 提供 `dist/` 中的文件及同源 `/api/` 管理接口，不再提供旧的无前缀接口。 |
 | `templates/nonebot2/` | NoneBot2 模版，维护源码、依赖和测试。 |
 | `log/` | 模板部署与准备日志，可通过核心环境变量调整位置。 |
 | `instances/` | 本机部署的 Instance 工作目录，由管理员准备并独立维护。 |
@@ -79,7 +79,7 @@ Manager 在 `src/kiribot/` 下先按层组织，各层内部再按业务领域�
 
 | 位置（相对应用包） | 职责与放置约定 |
 | --- | --- |
-| `controller/` | `app.py` 创建应用，`bot.py` 初始化 NoneBot 适配器。两个应用初始化后，`loader.py` 注册管理指令并挂载路由。`lifespan.py` 按依赖顺序启动资源单例、逆序关闭，并协调 Bot 子应用的生命周期。`admin/` 按领域组织 HTTP 管理接口、Bot 指令及对外请求响应模型。`gateway/` 统一挂载协议端点。 |
+| `controller/` | `app.py` 创建应用，`bot.py` 初始化 NoneBot 适配器。两个应用初始化后，`loader.py` 注册管理指令并挂载路由。`lifespan.py` 按依赖顺序启动资源单例、逆序关闭，并管理未挂载的 NoneBot 应用生命周期。`health.py` 独立提供公开 HTTP 健康检查和无需管理员权限的 Bot `/health` 命令；`admin/` 按领域组织受保护的 HTTP 管理接口、Bot 管理指令及对外请求响应模型。`gateway/` 统一挂载协议端点。 |
 | `services/` | 按领域组织业务规则。`instances/` 负责 Instance 生命周期，`users/` 负责身份记录，`permissions/` 负责授权与有效权限计算。 |
 | `services/gateway/` | 协调外部会话、内部订阅和传输。OneBot v11 与 Satori 的会话处理、协议路由和事件提取分别放在 `onebot11/`、`satori/` 中。 |
 | `clients/` | 封装可供服务复用的底层访问。`database.py` 维护数据库连接和 ORM 模型，`process.py` 封装子进程操作。协议专用客户端随对应 Gateway 协议实现维护。 |
@@ -109,3 +109,17 @@ Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配�
 数据库单例保存 Engine 和 Session 工厂。HTTP 请求通过 `controller/database.py` 的 yield 依赖获取 Session，Controller 使用 `session.begin()` 为业务操作定义事务，依赖退出时关闭 Session。Bot 指令与用户记录后台任务使用数据库的 `transaction()` 创建并释放每次操作的 Session。
 
 用户和权限服务方法显式接收 Session，内部相关调用复用同一 Session。下层方法可以 flush，但提交与回滚由调用入口负责，因此同一事务中的多个服务调用可以共同成功或回滚。Session 和事务状态不会保存到服务单例中。
+
+## 容器构建与端口配置
+
+Dockerfile 内完成前端构建，无需宿主机预装 Node.js。根目录 `scripts/` 保存健康检查脚本。运行镜像不预置 `.env`；配置读取优先级为进程环境变量、当前工作目录 `.env`、代码默认值。容器启动环境可覆盖 Dockerfile 的 `ENV`。Compose 未配置 `env_file`；Compose 读取宿主机 `.env` 用于变量解析，再通过 `environment` 声明向容器传入配置，并不将该文件复制到容器。
+
+Compose 使用 `KIRIBOT_PORT` 同时设置容器监听端口及端口映射的两端，默认 8000；发布地址仍由 `KIRIBOT_PUBLISH_HOST` 控制。直接使用 `docker run` 时，映射目标端口必须与实际监听端口一致。前端以相对 `/api/` 路径请求当前页面所在地址，无需编译时配置端口。
+
+Manager 的 `mount_controllers` 统一挂载路由：后端路由组位于 `/api`，包括管理接口、公开健康检查、`/api/gateway/` 和预留的 `/api/internal/`。前端路由定义在 `controller/webui.py`，由 `create_webui_router` 创建并在 `mount_controllers` 中最后注册，通过普通 GET、HEAD 路由查找工作目录下 `webui/dist/` 中的文件，`/` 返回首页，文件不存在则 404，不把任意路径回退到首页，也不修改 `app.router.default`。`/api` 下的请求由后端路由组处理，404、405 和 WebSocket 行为不会进入前端路由。缺少构建产物不影响后端启动。
+
+Docker 健康检查执行 `scripts/healthcheck.py`，仅从进程环境变量 `KIRIBOT_HOST` 和 `KIRIBOT_PORT` 读取地址与端口，未设置时分别使用 `127.0.0.1` 和 `8000`，不导入应用包或读取 `.env`，直接访问本机公开 `/api/health`，不经过 HTTP 代理，也不依赖管理员 Token。未配置 Token 时服务仍健康，但受保护的管理 API 返回 503。如果仅在容器内 `.env` 中修改监听地址或端口，还需将相同值传入容器环境供健康检查使用。
+
+升级时，外部协议端连接地址须从 `/gateway/...` 改为 `/api/gateway/...`，手写管理 API 地址也须添加 `/api`。Manager 为 Bot 和 Instance 生成的网关地址已包含新前缀，既有实例中手写的固定 URL 需要自行调整。
+
+NoneBot 应用仅用于生命周期管理，不挂载 `/api/manager`，也不直接暴露适配器自带的 HTTP 或反向 WebSocket 入口。Manager 的 Bot 作为内部客户端主动连接 `/api/gateway/internal/manager/...`；其中 `manager` 是客户端 ID，机器人命令经 Gateway 传入 NoneBot 处理。`manager_lifespan` 显式启动和关闭 NoneBot 生命周期，确保这些连接正确建立及清理。

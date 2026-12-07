@@ -20,9 +20,9 @@ NoneBot2 模板直接读取 `GATEWAY_URL`、`GATEWAY_TOKEN`、`PORT` 等环境�
 
 | 路径 | JSON 请求字段 | 响应 |
 | --- | --- | --- |
-| `/instances/env/get` | `instance_id` | 实例 ID 和原样保存的 `env` |
-| `/instances/env/preview` | `instance_id`、`method`、字符串数组 `args` | 解析所得的 `value`。启动时生成的值返回 `null` 和状态 `generated_at_start` |
-| `/instances/env/update` | `instance_id`、完整的 `env` | 保存后的实例 ID 和 `env` |
+| `/api/instances/env/get` | `instance_id` | 实例 ID 和原样保存的 `env` |
+| `/api/instances/env/preview` | `instance_id`、`method`、字符串数组 `args` | 解析所得的 `value`。启动时生成的值返回 `null` 和状态 `generated_at_start` |
+| `/api/instances/env/update` | `instance_id`、完整的 `env` | 保存后的实例 ID 和 `env` |
 
 预览可直接使用未保存的参数。保存时省略的键会从该实例的配置中移除，下一次启动时恢复继承。传入空对象可清空覆盖。重启先停止实例再解析配置。
 

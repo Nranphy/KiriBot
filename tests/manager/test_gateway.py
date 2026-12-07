@@ -43,16 +43,16 @@ def create_client(token: str | None = None) -> TestClient:
     gateway = GatewayService(config, request_timeout=0.1)
     app.state.gateway = gateway
     app.dependency_overrides[get_gateway_service] = lambda: gateway
-    app.include_router(router)
+    app.include_router(router, prefix="/api")
     return TestClient(app)
 
 
 def external(name: str) -> str:
-    return f"/gateway/external/{name}/onebot/v11/ws"
+    return f"/api/gateway/external/{name}/onebot/v11/ws"
 
 
 def internal(client_id: str, name: str = "napcat-1") -> str:
-    return f"/gateway/internal/{client_id}/{name}/onebot/v11/ws"
+    return f"/api/gateway/internal/{client_id}/{name}/onebot/v11/ws"
 
 
 def internal_headers(client: TestClient) -> dict[str, str]:
@@ -144,7 +144,7 @@ def test_forward_config_rejects_reverse_external_endpoint() -> None:
     gateway = GatewayService(config)
     app.state.gateway = gateway
     app.dependency_overrides[get_gateway_service] = lambda: gateway
-    app.include_router(router)
+    app.include_router(router, prefix="/api")
     with (
         TestClient(app) as client,
         pytest.raises(WebSocketDisconnect),

@@ -1,4 +1,4 @@
-"""验证健康命令的 SUPERADMIN 鉴权与实际事件处理"""
+"""验证健康命令公开访问，其他管理命令仍要求 SUPERADMIN"""
 
 import json
 from datetime import UTC, datetime
@@ -17,7 +17,7 @@ from kiribot.services.users import get_user_service
 
 
 @pytest.mark.asyncio
-async def test_manager_command_requires_superadmin(
+async def test_public_health_and_protected_management_commands(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -78,6 +78,9 @@ async def test_manager_command_requires_superadmin(
         await database.close()
     assert send.await_count == len(commands) * 2
     calls = [str(call) for call in send.await_args_list]
-    for index, (_, success_message) in enumerate(commands):
-        assert "权限不足" in calls[index * 2]
+    for index, (command, success_message) in enumerate(commands):
+        if command == "/health":
+            assert success_message in calls[index * 2]
+        else:
+            assert "权限不足" in calls[index * 2]
         assert success_message in calls[index * 2 + 1]

@@ -287,26 +287,26 @@ def test_admin_api_deploy_and_poll(
     app = create_app()
     app.dependency_overrides[get_template_service] = lambda: service
     with TestClient(app) as client:
-        assert client.post("/templates/list").status_code == 401
+        assert client.post("/api/templates/list").status_code == 401
         client.headers["Authorization"] = "Bearer test-admin-token"
-        assert "demo" in client.post("/templates/list").json()
-        response = client.post("/templates/deploy", json=request().model_dump())
+        assert "demo" in client.post("/api/templates/list").json()
+        response = client.post("/api/templates/deploy", json=request().model_dump())
         assert response.status_code == 202
         body = {"operation_id": response.json()["operation_id"]}
         status = response.json()
         for _ in range(200):
-            status = client.post("/templates/operations/status", json=body).json()
+            status = client.post("/api/templates/operations/status", json=body).json()
             if status["state"] not in {"pending", "running"}:
                 break
             time.sleep(0.01)
         assert status["state"] == "succeeded", status
         assert (
             "preparation complete"
-            in client.post("/templates/operations/log", json=body).json()["text"]
+            in client.post("/api/templates/operations/log", json=body).json()["text"]
         )
         assert (
             client.post(
-                "/templates/operations/log", json={"operation_id": "../secret"}
+                "/api/templates/operations/log", json={"operation_id": "../secret"}
             ).status_code
             == 404
         )

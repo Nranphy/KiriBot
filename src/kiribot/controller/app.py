@@ -12,7 +12,7 @@ from kiribot.infra.log import configure_logging
 
 
 def create_app() -> FastAPI:
-    """初始化两个应用，再挂载 Controller 与 Bot 子应用"""
+    """初始化 Manager 与 NoneBot 生命周期，挂载 API 和前端路由"""
     settings = get_settings()
     configure_logging(settings.log_level)
     bot_app = initialize_nonebot(settings)
@@ -24,5 +24,4 @@ def create_app() -> FastAPI:
         openapi_url=None,
     )
     mount_controllers(app)
-    app.mount('/manager', bot_app)
     return app

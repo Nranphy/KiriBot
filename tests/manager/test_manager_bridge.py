@@ -59,7 +59,7 @@ async def test_manager_uses_standard_internal_connection(
             while not server.started:
                 await asyncio.sleep(0.01)
             async with connect(
-                f"ws://127.0.0.1:{port}/gateway/external/napcat-1/onebot/v11/ws",
+                f"ws://127.0.0.1:{port}/api/gateway/external/napcat-1/onebot/v11/ws",
                 additional_headers={"X-Self-ID": "10001", "X-Client-Role": "Universal"},
             ) as upstream:
                 while (

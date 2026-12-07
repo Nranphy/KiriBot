@@ -1,4 +1,7 @@
+# 默认排除全部，再放行构建与运行所需文件
 **
+
+# Manager 构建输入与源码
 !Dockerfile
 !.python-version
 !pyproject.toml
@@ -6,4 +9,58 @@
 !README.md
 !src/
 !src/**
+
+# 项目脚本与官方模板
+!scripts/
+!scripts/**
+!templates/
+!templates/**
+
+# WebUI 构建输入与源码
+!webui/
+!webui/package.json
+!webui/pnpm-lock.yaml
+!webui/index.html
+!webui/vite.config.mjs
+!webui/src/
+!webui/src/**
+!webui/public/
+!webui/public/**
+
+# Git 元数据
+**/.git
+
+# Node.js 依赖与 Python 虚拟环境
+**/node_modules/
+**/.venv/
+**/venv/
+
+# Python 字节码
 **/__pycache__/
+**/*.py[cod]
+
+# 开发工具缓存
+**/.ruff_cache/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.pyright/
+
+# Python 打包产物
+**/*.egg-info/
+
+# 测试覆盖率报告
+**/.coverage
+**/.coverage.*
+**/htmlcov/
+**/coverage.xml
+
+# 日志与系统文件
+**/*.log
+**/.DS_Store
+**/Thumbs.db
+
+# 本地环境配置，保留示例文件
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example

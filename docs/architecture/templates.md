@@ -40,12 +40,12 @@ Manager 检查来源目录、目标冲突与 Git 可用性，然后复制代码�
 
 | 路径 | 请求内容 | 结果 |
 | --- | --- | --- |
-| `/templates/list` | 空对象 | 按 ID 返回模板配置。 |
-| `/templates/deploy` | `template_id`、`instance_id`、`name`、`connection`，可选 `env`、`prepare_timeout_seconds`、`start`、`auto_start` | HTTP 202 和操作状态。 |
-| `/instances/prepare` | `instance_id` | HTTP 202 和重新准备操作状态。 |
-| `/instances/start/submit`、`/instances/restart/submit` | `instance_id` | HTTP 202，后台准备并启动或重启。 |
-| `/templates/operations/status` | `operation_id` | 阶段、状态、错误及日志位置。 |
-| `/templates/operations/log` | `operation_id` | 最近 64 KiB 日志文本。 |
+| `/api/templates/list` | 空对象 | 按 ID 返回模板配置。 |
+| `/api/templates/deploy` | `template_id`、`instance_id`、`name`、`connection`，可选 `env`、`prepare_timeout_seconds`、`start`、`auto_start` | HTTP 202 和操作状态。 |
+| `/api/instances/prepare` | `instance_id` | HTTP 202 和重新准备操作状态。 |
+| `/api/instances/start/submit`、`/api/instances/restart/submit` | `instance_id` | HTTP 202，后台准备并启动或重启。 |
+| `/api/templates/operations/status` | `operation_id` | 阶段、状态、错误及日志位置。 |
+| `/api/templates/operations/log` | `operation_id` | 最近 64 KiB 日志文本。 |
 
 WebUI 的“模板部署”页面加载模板并提交部署，“实例管理”提供后台启动、重启和重新准备入口。操作状态及日志显示在控制台中。原有同步启动和重启 API 也会先执行准备。命令行可使用这些 HTTP API，管理员 Token 放入 Authorization 请求头。
 
