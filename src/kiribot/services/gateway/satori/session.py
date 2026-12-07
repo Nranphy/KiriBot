@@ -2,7 +2,9 @@
 
 from fastapi import WebSocket
 
+from kiribot.models.internal_auth import InternalIdentity
 from kiribot.services.gateway.transport import ForwardConnection, ReverseConnection
+from kiribot.services.internal_auth import InternalAuthService
 
 
 class SatoriExternalSession(ForwardConnection):
@@ -35,17 +37,22 @@ class SatoriInternalSession(ReverseConnection):
         connection_name: str,
         websocket: WebSocket,
         ready_payload: dict,
-        expected_token: str | None,
+        internal_auth: InternalAuthService,
+        client_id: str,
     ) -> None:
         super().__init__(connection_name, websocket)
         self.ready_payload = ready_payload
-        self.expected_token = expected_token
+        self.internal_auth = internal_auth
+        self.client_id = client_id
+        self.identity: InternalIdentity | None = None
 
     async def handshake(self) -> None:
         payload = await self.receive()
         if payload.get('op') != 3 or not isinstance(payload.get('body'), dict):
             raise ValueError('内部 Satori 客户端必须先发送 IDENTIFY')
-        if self.expected_token is not None and payload['body'].get('token') != self.expected_token:
+        token = payload['body'].get('token')
+        self.identity = self.internal_auth.authenticate(token) if isinstance(token, str) else None
+        if self.identity is None or self.identity.client_id != self.client_id:
             raise ValueError('内部 Satori 客户端令牌不匹配')
         await self.send(self.ready_payload)
         self.ready = True

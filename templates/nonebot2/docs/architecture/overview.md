@@ -13,3 +13,7 @@ NoneBot2 模版的应用代码位于 `templates/nonebot2/src/`。`main.py` 是 I
 ## 准备脚本
 
 `scripts/prepare.py` 在当前 Instance 根目录执行 `uv sync --locked`。官方模板配置在部署时将该脚本与代码一并复制，初次和后续准备均调用 Instance 内的脚本。部署规则见[模板部署与准备](../../../../docs/architecture/templates.md)。
+
+## 连接与内部身份
+
+模板读取 `GATEWAY_URL` 作为 OneBot v11 地址，使用 `KIRIBOT_INSTANCE_TOKEN` 作为 Adapter 凭据；不再读取 `GATEWAY_TOKEN`。Manager 创建默认环境提供 HOST、PORT、KIRIBOT_INSTANCE_TOKEN，Gateway 地址需要在模板清单的 default_env 或创建时的 env 中配置，用户可在通用 env 编辑器中修改。旧实例升级模板代码时需同步迁移环境变量，实例副本不会自动随模板更新。

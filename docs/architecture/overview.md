@@ -39,15 +39,15 @@ Instance 当前由 Manager 管理本机 `instances/` 下的目录，代码可从
 | OneBot v11 | 支持 Universal WebSocket 正向与反向连接。 | Controller 或 Instance 连接内部 WebSocket。Gateway 转发事件，并将 Action 响应送回发起请求的客户端。 |
 | Satori | Gateway 主动连接外部服务的事件流。 | 内部客户端订阅事件，并通过 Gateway 代理调用 Satori HTTP API。 |
 
-Gateway 以连接名分别管理多个外部连接，同一协议可以配置多条连接。Instance 对接时应满足所接入连接的协议要求。当前受管 Instance 配置仍使用单个 `connection`，多连接环境配置见[对应需求](../requirements/0002-Instance多Gateway连接支持.md)。
+Gateway 以连接名分别管理多个外部连接，同一协议可以配置多条连接。Instance 对接时应满足所接入连接的协议要求。受管 Instance 通过环境变量指定连接，不再声明顶层 `connection`；多协议连接需求见[对应需求](../requirements/0002-Instance多Gateway连接支持.md)。
 
-外部连接配置需声明聊天平台，当前支持 QQ。Manager 启动时生成内部令牌，供 Controller 和受管 Instance 连接 Gateway。外部连接中断时，Gateway 关闭该通道对应的内部连接，由客户端适配器重连；离线期间的事件不会补发。
+外部连接配置需声明聊天平台，当前支持 QQ。Manager 启动时生成自身 Bot 专用令牌；每次 Instance 运行另行签发实例令牌，Gateway 与 internal 接口共用 `InternalAuthService` 验证身份。外部连接中断时，Gateway 关闭该通道对应的内部连接，由客户端适配器重连；离线期间的事件不会补发。
 
 ### 管理服务与 Instance
 
-Manager 使用 `instances` 对象的键名作为 Instance ID 和工作目录名。例如，键名 `music` 对应 `instances/music/`。管理员可从模板部署 Instance，也可手动准备该目录并在 `config/instances.json` 登记 Instance、启动命令和外部连接名。
+Manager 使用 `instances` 对象的键名作为 Instance ID 和工作目录名。例如，键名 `music` 对应 `instances/music/`。管理员可从模板部署 Instance，也可手动准备该目录并在 `config/instances.json` 登记 Instance、启动命令和环境变量。
 
-Manager 在 Instance 服务首次构造时读取配置并完成 Pydantic 校验。每次启动，包括手动启动、重启和 `auto_start` 自动启动，都先执行 Instance 的准备脚本，成功后再执行启动命令。连接引用、部署目录和环境变量占位符在启动该 Instance 时校验。单个 Instance 自动启动失败时记录原因并继续启动其他 Instance，手动启动失败时由管理入口返回错误。模版目录不会触发 Instance 初始化。
+Manager 在 Instance 服务首次构造时读取配置并完成 Pydantic 校验。每次启动，包括手动启动、重启和 `auto_start` 自动启动，都先执行 Instance 的准备脚本，成功后再执行启动命令。部署目录和环境变量占位符在启动该 Instance 时校验；仅 `gateway_url` 占位函数校验连接名和协议，不对实例做全局 Gateway 关联校验。单个 Instance 自动启动失败时记录原因并继续启动其他 Instance，手动启动失败时由管理入口返回错误。模版目录不会触发 Instance 初始化。
 
 Gateway 从平台事件中提取用户和群聊信息，通过队列异步写入数据库，使存储故障不阻断消息转发。用户由内部 ID 标识，平台身份按平台名与平台用户 ID 关联。权限服务优先检查配置中的黑名单和超级管理员，再按群聊范围、有效期及权限优先级计算数据库授权。
 
@@ -98,7 +98,7 @@ Playwright Python 库随 Manager 依赖安装。Chromium Headless Shell 为可�
 
 各服务通过缓存工厂提供进程内单例，服务间依赖由构造参数传入。Gateway、Instance 和权限服务各自管理 JSON 配置，在首次构造时创建缺失的父目录与默认文件，并使用 Pydantic 解析。上述三个服务的默认文件内容为 `{}`，采用独占创建以保留已有文件。空文件、空白内容、非法 JSON、Schema 不匹配和文件读写失败均报告路径与原因，并阻止 Manager 启动。
 
-Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配置。`manager_lifespan` 显式取得数据库、用户服务、用户记录服务、Gateway、Instance 和权限服务，确保配置解析完成，再依次调用数据库、用户服务、权限服务、用户记录服务、Gateway 和 Instance 服务的启动方法，再启动模板服务，最后进入 Bot 生命周期。每次启动资源前登记关闭操作，退出或启动失败时通过 `AsyncExitStack` 逆序释放资源。权限与用户业务服务提供统一的异步 `start()`、`close()` 方法，目前为空实现。
+Gateway 在 NoneBot 初始化时提前创建，为 Bot 适配器提供连接配置。`manager_lifespan` 显式取得数据库、用户服务、用户记录服务、Gateway、Instance 和权限服务，确保配置解析完成，再依次调用内部认证、数据库、用户服务、权限服务、用户记录服务、Gateway 和 Instance 服务的启动方法，再启动模板服务，最后进入 Bot 生命周期。每次启动资源前登记关闭操作，退出或启动失败时通过 `AsyncExitStack` 逆序释放资源。权限与用户业务服务提供统一的异步 `start()`、`close()` 方法，目前为空实现。
 
 配置格式在加载时校验，外部连接可达性和 Instance 部署条件在具体操作时校验。手动编辑配置文件后，通过重启 Manager 重新加载。已有的 Instance 环境变量更新接口同时保存文件并更新内存配置，下一次启动 Instance 时生效。
 
@@ -123,3 +123,5 @@ Docker 健康检查执行 `scripts/healthcheck.py`，仅从进程环境变量 `K
 升级时，外部协议端连接地址须从 `/gateway/...` 改为 `/api/gateway/...`，手写管理 API 地址也须添加 `/api`。Manager 为 Bot 和 Instance 生成的网关地址已包含新前缀，既有实例中手写的固定 URL 需要自行调整。
 
 NoneBot 应用仅用于生命周期管理，不挂载 `/api/manager`，也不直接暴露适配器自带的 HTTP 或反向 WebSocket 入口。Manager 的 Bot 作为内部客户端主动连接 `/api/gateway/internal/manager/...`；其中 `manager` 是客户端 ID，机器人命令经 Gateway 传入 NoneBot 处理。`manager_lifespan` 显式启动和关闭 NoneBot 生命周期，确保这些连接正确建立及清理。
+
+内部 Gateway 客户端标识使用 `instance:<ID>` 或 `manager`，凭据必须与对应身份匹配。实例自然退出、停止及启动失败会撤销凭据并关闭该运行的 Gateway 订阅。详见[实例环境变量与内部认证](instance-environment.md)。

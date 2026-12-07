@@ -10,7 +10,7 @@ def test_optional_openai_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GATEWAY_URL", "ws://test")
-    monkeypatch.setenv("GATEWAY_TOKEN", "test")
+    monkeypatch.setenv("KIRIBOT_INSTANCE_TOKEN", "test")
 
     settings = InstanceSettings()  # pyright: ignore[reportCallIssue]
     assert settings.openai_model is None
@@ -39,22 +39,22 @@ def test_instance_ignores_dotenv(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text(
-        "GATEWAY_URL=ws://from-dotenv\nGATEWAY_TOKEN=from-dotenv\n",
+        "GATEWAY_URL=ws://from-dotenv\nKIRIBOT_INSTANCE_TOKEN=from-dotenv\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("GATEWAY_URL", "ws://from-manager")
-    monkeypatch.setenv("GATEWAY_TOKEN", "from-manager")
+    monkeypatch.setenv("KIRIBOT_INSTANCE_TOKEN", "from-manager")
 
     settings = InstanceSettings()  # pyright: ignore[reportCallIssue]
 
     assert settings.gateway_url == "ws://from-manager"
-    assert settings.gateway_token == "from-manager"
+    assert settings.kiribot_instance_token == "from-manager"
 
 
 def test_instance_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GATEWAY_URL", "ws://test")
-    monkeypatch.setenv("GATEWAY_TOKEN", "test")
+    monkeypatch.setenv("KIRIBOT_INSTANCE_TOKEN", "test")
     monkeypatch.delenv("DATA_DIR", raising=False)
     assert InstanceSettings().data_dir == Path(__file__).resolve().parents[1] / "data"  # pyright: ignore[reportCallIssue]
     monkeypatch.setenv("DATA_DIR", str(tmp_path))

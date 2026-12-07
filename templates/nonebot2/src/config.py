@@ -34,8 +34,8 @@ class InstanceSettings(BaseSettings):
     gateway_url: str = Field(min_length=1)
     """Gateway 提供的 OneBot v11 内部 WebSocket 地址"""
 
-    gateway_token: str = Field(min_length=1)
-    """Manager 为本次运行生成的 Gateway 内部 Token"""
+    kiribot_instance_token: str = Field(min_length=1)
+    """Manager 为本次实例运行生成的内部认证 Token"""
 
     data_dir: Path = Field(default=Path("data"), validate_default=True)
     """Instance 数据目录，相对路径以本实例根目录为基准"""

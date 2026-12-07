@@ -15,6 +15,7 @@ from kiribot.services.gateway.transport import (
     ForwardConnection,
     ReverseConnection,
 )
+from kiribot.services.internal_auth import InternalAuthService
 
 
 def test_connection_abstraction_boundaries() -> None:
@@ -25,7 +26,8 @@ def test_connection_abstraction_boundaries() -> None:
 
 @pytest.mark.asyncio
 async def test_registry_rejects_protocol_mismatch_and_disconnects_subscribers() -> None:
-    registry = ConnectionRegistry()
+    auth = InternalAuthService()
+    registry = ConnectionRegistry(auth)
     external = AsyncMock()
     external.ready = True
     registry.register_external(
@@ -35,6 +37,7 @@ async def test_registry_rejects_protocol_mismatch_and_disconnects_subscribers() 
     internal = AsyncMock()
     internal.ready = True
     subscriber = Subscriber("source", "instance", GatewayProtocol.ONEBOT_V11, internal)
+    subscriber.identity = auth.authenticate(auth.issue_instance('instance'))
     with pytest.raises(ConnectionError):
         registry.register_subscriber(subscriber)
     subscriber.protocol = GatewayProtocol.SATORI

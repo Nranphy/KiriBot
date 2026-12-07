@@ -21,6 +21,7 @@ from kiribot.services.gateway.onebot11.extractor import (
 from kiribot.services.gateway.satori.extractor import (
     extract_user_observation as extract_satori_observation,
 )
+from kiribot.services.internal_auth import InternalAuthService
 from kiribot.services.users import UserService
 
 
@@ -67,16 +68,16 @@ def test_extracts_onebot_private_and_group_messages() -> None:
 def test_extracts_satori_user_and_qq_group() -> None:
     observation = extract_satori_observation(
         {
-            'platform': 'qq',
-            'timestamp': 1000,
-            'user': {'id': '10001', 'name': 'Alice'},
-            'guild': {'id': '20002', 'name': '测试群'},
-            'channel': {'id': '30003'},
+            "platform": "qq",
+            "timestamp": 1000,
+            "user": {"id": "10001", "name": "Alice"},
+            "guild": {"id": "20002", "name": "测试群"},
+            "channel": {"id": "30003"},
         },
         ChatPlatform.QQ,
     )
     assert observation is not None
-    assert observation.open_user_id == '10001'
+    assert observation.open_user_id == "10001"
     assert observation.group == GroupObservation(
         ChatPlatform.QQ,
         "20002",
@@ -104,7 +105,9 @@ async def test_gateway_submits_observation_without_changing_event() -> None:
             }
         }
     )
-    gateway = GatewayService(config, observation_sink=collector)
+    gateway = GatewayService(
+        config, internal_auth=InternalAuthService(), observation_sink=collector
+    )
     event = {
         "post_type": "message",
         "message_type": "private",

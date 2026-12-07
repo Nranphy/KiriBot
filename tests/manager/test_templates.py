@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,10 +15,10 @@ from pydantic import ValidationError
 
 from kiribot.clients.process import ProcessClient
 from kiribot.controller.app import create_app
-from kiribot.models.gateway import GatewayConfig
 from kiribot.models.instances import InstancesConfig
 from kiribot.models.templates import DeployRequest, TemplateOperation, TemplatesConfig
 from kiribot.services.instances import InstanceService, InvalidInstanceConfigError
+from kiribot.services.internal_auth import InternalAuthService
 from kiribot.services.templates import get_template_service
 from kiribot.services.templates.service import TemplateService
 
@@ -72,18 +73,7 @@ def create_service(
     )
     instances = InstanceService.from_config_file(
         root / "instances.json",
-        GatewayConfig.model_validate(
-            {
-                "external": {
-                    "qq": {
-                        "protocol": "onebot_v11",
-                        "mode": "reverse",
-                        "platform": "qq",
-                    }
-                }
-            }
-        ),
-        "gateway-token",
+        InternalAuthService(),
         "127.0.0.1",
         8000,
         port_allocator=lambda: 18080,
@@ -96,11 +86,10 @@ def request(instance_id: str = "first") -> DeployRequest:
         template_id="demo",
         instance_id=instance_id,
         name="Demo",
-        connection="qq",
         env={
             "CUSTOM": "original",
-            "PORT": "{{{instance:port}}}",
-            "MANAGER_TOKEN": "{{{instance:manager_token}}}",
+            "PORT": "{{{port}}}",
+            "KIRIBOT_INSTANCE_TOKEN": "{{{instance_token}}}",
         },
     )
 
@@ -159,7 +148,7 @@ async def test_deploy_then_prepare_from_independent_instance(
         "raise RuntimeError('template changed')"
     )
     await service.instances.replace_environment(
-        "first", {"CUSTOM": "instance", "PORT": "{{{instance:port}}}"}
+        "first", {"CUSTOM": "instance", "PORT": "{{{port}}}"}
     )
     operation = await finished(service, service.prepare("first"))
     assert operation.state == "succeeded", operation.error
@@ -190,8 +179,7 @@ async def test_failure_blocks_start_and_can_retry_after_restart(
     assert not service.instances.get("first").running
     restored = InstanceService.from_config_file(
         tmp_path / "instances.json",
-        service.instances.gateway_config,
-        "token",
+        InternalAuthService(),
         "127.0.0.1",
         8000,
     )
@@ -236,7 +224,7 @@ async def test_same_id_conflict_and_source_boundaries(
         await finished(service, service.deploy(request("symlink")))
     ).state == "failed"
     assert "symlink" not in service.instances.config.instances
-    for value in ["../escape", "/absolute", "manager", "internal"]:
+    for value in ["../escape", "/absolute"]:
         with pytest.raises(ValidationError):
             request(value)
     await service.close()
@@ -324,13 +312,14 @@ async def test_preparation_credentials_and_start_exclusion(
         while operation.stage != "运行准备脚本":
             await asyncio.sleep(0.01)
     token = service.instances._preparation_tokens["first"]
-    assert service.instances.authenticate_instance(token) == "first"
+    identity = service.instances.internal_auth.authenticate(token)
+    assert identity is not None and identity.subject_id == "first"
     with pytest.raises(InvalidInstanceConfigError, match="正在部署或准备"):
         await service.instances.start_instance("first")
     with pytest.raises(InvalidInstanceConfigError):
         await service.instances.replace_environment("first", {})
     assert (await finished(service, operation)).state == "succeeded"
-    assert service.instances.authenticate_instance(token) is None
+    assert service.instances.internal_auth.authenticate(token) is None
     await service.close()
 
 
@@ -453,3 +442,111 @@ async def test_instance_shutdown_cancels_startup_preparation(
     assert not service.instances._maintenance
     assert not service.instances._preparation_tokens
     await service.close()
+
+
+def test_creation_defaults_are_ordinary_environment_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = create_service(tmp_path, monkeypatch)
+    assert DeployRequest(template_id="demo", instance_id="a", name="A").env is None
+    assert service.list()["demo"].default_env == {
+        "HOST": "127.0.0.1",
+        "PORT": "{{{port}}}",
+        "KIRIBOT_INSTANCE_TOKEN": "{{{instance_token}}}",
+    }
+    empty = DeployRequest(template_id="demo", instance_id="b", name="B", env={})
+    assert empty.env == {}
+    custom = DeployRequest(
+        template_id="demo", instance_id="c", name="C", env={"SELF_PORT": "{{{port}}}"}
+    )
+    assert custom.env == {"SELF_PORT": "{{{port}}}"}
+
+
+@pytest.mark.asyncio
+async def test_default_environment_is_persisted_and_can_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = create_service(tmp_path, monkeypatch)
+    for name in ("HOST", "PORT", "KIRIBOT_INSTANCE_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "templates/demo/prepare.py").write_text(
+        "import os, json\n"
+        "from pathlib import Path\n"
+        "Path('keys.json').write_text(json.dumps([k for k in "
+        "('HOST', 'PORT', 'KIRIBOT_INSTANCE_TOKEN') if k in os.environ]))\n"
+    )
+    deployment = DeployRequest(template_id="demo", instance_id="first", name="First")
+    operation = await finished(service, service.deploy(deployment))
+    assert operation.state == "succeeded"
+    stored = InstancesConfig.model_validate_json(
+        (tmp_path / "instances.json").read_text()
+    )
+    defaults = service.list()["demo"].default_env
+    assert stored.instances["first"].env == defaults
+    assert json.loads((tmp_path / "instances/first/keys.json").read_text()) == list(
+        defaults
+    )
+    assert (
+        service.instances.internal_auth.authenticate(defaults["KIRIBOT_INSTANCE_TOKEN"])
+        is None
+    )
+    await service.instances.replace_environment("first", {})
+    stored = InstancesConfig.model_validate_json(
+        (tmp_path / "instances.json").read_text()
+    )
+    assert stored.instances["first"].env == {}
+    await service.instances.start_instance("first")
+    assert service.instances.configuration("first").env == {}
+    assert json.loads((tmp_path / "instances/first/keys.json").read_text()) == []
+    await service.instances.close()
+
+
+@pytest.mark.parametrize("env", [None, {}, {"CUSTOM": "user"}])
+@pytest.mark.asyncio
+async def test_template_defaults_and_explicit_environment_are_persisted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str] | None
+) -> None:
+    service = create_service(tmp_path, monkeypatch)
+    (tmp_path / "templates/demo/prepare.py").write_text("print('prepared')")
+    template_defaults = {"CUSTOM": "template", "PORT": "19001"}
+    service.config.templates["demo"].default_env = template_defaults.copy()
+    defaults = service.list()["demo"].default_env
+    assert defaults["PORT"] == "19001"
+    assert defaults["HOST"] == "127.0.0.1"
+    defaults["CUSTOM"] = "edited-copy"
+    assert service.config.templates["demo"].default_env == template_defaults
+    deployment = DeployRequest(
+        template_id="demo", instance_id="first", name="First", env=env
+    )
+    operation = await finished(service, service.deploy(deployment))
+    assert operation.state == "succeeded", operation.error
+    stored = InstancesConfig.model_validate_json(
+        (tmp_path / "instances.json").read_text()
+    )
+    assert stored.instances["first"].env == (
+        service.list()["demo"].default_env if env is None else env
+    )
+    assert service.config.templates["demo"].default_env == template_defaults
+    await service.close()
+    await service.instances.close()
+
+
+def test_list_api_returns_merged_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = create_service(tmp_path, monkeypatch)
+    service.config.templates["demo"].default_env = {
+        "SELF_PORT": "{{{port}}}",
+        "PORT": "9000",
+        "GATEWAY_URL": "{{{gateway_url:onebot_v11,}}}",
+    }
+    monkeypatch.setattr("kiribot.controller.lifespan.check_playwright", AsyncMock())
+    app = create_app()
+    app.dependency_overrides[get_template_service] = lambda: service
+    with TestClient(
+        app, headers={"Authorization": "Bearer test-admin-token"}
+    ) as client:
+        result = client.post("/api/templates/list", json={})
+        assert result.status_code == 200
+        assert result.json()["demo"]["default_env"] == service.list()["demo"].default_env
+        assert client.post("/api/templates/environment/defaults", json={}).status_code == 404

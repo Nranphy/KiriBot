@@ -11,6 +11,7 @@ from kiribot.clients.database import get_database_client
 from kiribot.infra.config import get_settings
 from kiribot.services.gateway import get_gateway_service
 from kiribot.services.instances import get_instance_service
+from kiribot.services.internal_auth import get_internal_auth_service
 from kiribot.services.permissions import get_permission_service
 from kiribot.services.templates import get_template_service
 from kiribot.services.users import get_user_recorder, get_user_service
@@ -25,6 +26,7 @@ def reset_nonebot_driver(
     get_template_service.cache_clear()
     get_instance_service.cache_clear()
     get_gateway_service.cache_clear()
+    get_internal_auth_service.cache_clear()
     get_user_recorder.cache_clear()
     get_user_service.cache_clear()
     get_permission_service.cache_clear()
@@ -55,6 +57,7 @@ def reset_nonebot_driver(
     get_template_service.cache_clear()
     get_instance_service.cache_clear()
     get_gateway_service.cache_clear()
+    get_internal_auth_service.cache_clear()
     get_user_recorder.cache_clear()
     get_user_service.cache_clear()
     get_permission_service.cache_clear()

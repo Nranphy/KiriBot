@@ -2,10 +2,9 @@
 
 import asyncio
 import json
-import secrets
 import socket
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -14,15 +13,16 @@ from loguru import logger
 from pydantic import ValidationError
 
 from kiribot.clients.process import ProcessClient
-from kiribot.infra.network import gateway_url_host
-from kiribot.models.gateway import GatewayConfig
 from kiribot.models.instances import (
     InstanceConfig,
     InstancesConfig,
     InstanceStatus,
 )
+from kiribot.services.gateway.parameters import ConnectionParameters
+from kiribot.services.internal_auth import InternalAuthService
 
 from .environment import EnvironmentConfigError, InstanceEnvironment
+from .placeholders import PreviewResult
 
 
 class InstanceNotFoundError(KeyError):
@@ -38,7 +38,7 @@ class InstanceNotRunningError(RuntimeError):
 
 
 class InvalidInstanceConfigError(ValueError):
-    """Instance 配置无法用于当前 Gateway"""
+    """Instance 配置无法用于准备或启动"""
 
 
 class InstanceService:
@@ -47,22 +47,23 @@ class InstanceService:
     def __init__(
         self,
         config: InstancesConfig,
-        gateway_config: GatewayConfig,
-        gateway_token: str,
-        gateway_host: str,
-        gateway_port: int,
+        internal_auth: InternalAuthService,
+        manager_host: str,
+        manager_port: int,
         process_client: ProcessClient | None = None,
         port_allocator: Callable[[], int] | None = None,
         config_path: Path | None = None,
         log_directory: Path | None = None,
+        connection_provider: Callable[[], Mapping[str, ConnectionParameters]] | None = None,
     ) -> None:
         self.log_directory = (log_directory or Path('log')).resolve()
         self.config_path = config_path
         self.config = self._load_config(config_path) if config_path is not None else config
-        self.gateway_config = gateway_config
-        self.gateway_token = gateway_token
-        self.gateway_host = gateway_url_host(gateway_host)
-        self.gateway_port = gateway_port
+        self.internal_auth = internal_auth
+        self.connection_provider = connection_provider or dict
+        self._watchers: set[asyncio.Task[None]] = set()
+        self.manager_host = manager_host
+        self.manager_port = manager_port
         self.process_client = process_client or ProcessClient()
         self._port_allocator = port_allocator or self._allocate_port
         self._processes: dict[str, asyncio.subprocess.Process] = {}
@@ -99,24 +100,24 @@ class InstanceService:
     def from_config_file(
         cls,
         path: Path,
-        gateway_config: GatewayConfig,
-        gateway_token: str,
-        gateway_host: str,
-        gateway_port: int,
+        internal_auth: InternalAuthService,
+        manager_host: str,
+        manager_port: int,
         process_client: ProcessClient | None = None,
         port_allocator: Callable[[], int] | None = None,
         log_directory: Path | None = None,
+        connection_provider: Callable[[], Mapping[str, ConnectionParameters]] | None = None,
     ) -> InstanceService:
         return cls(
             InstancesConfig(),
-            gateway_config,
-            gateway_token,
-            gateway_host,
-            gateway_port,
+            internal_auth,
+            manager_host,
+            manager_port,
             process_client,
             port_allocator,
             path.resolve(),
             log_directory,
+            connection_provider,
         )
 
     def list(self) -> list[InstanceStatus]:
@@ -130,11 +131,10 @@ class InstanceService:
         running = process is not None and process.returncode is None
         if process is not None and not running:
             self._processes.pop(instance_id, None)
-            self._tokens.pop(instance_id, None)
+            self._revoke_token(self._tokens, instance_id)
         return InstanceStatus(
             instance_id=instance_id,
             name=instance.name,
-            connection=instance.connection,
             running=running,
             pid=process.pid if process is not None and running else None,
             preparing=instance_id in self._maintenance,
@@ -180,10 +180,13 @@ class InstanceService:
         async with self._lock:
             processes = list(self._processes.values())
             self._processes.clear()
-            self._tokens.clear()
-        await asyncio.gather(
-            *(self.process_client.stop(process) for process in processes)
-        )
+            for instance_id in list(self._tokens):
+                self._revoke_token(self._tokens, instance_id)
+        await asyncio.gather(*(self.process_client.stop(process) for process in processes))
+        for task in self._watchers:
+            task.cancel()
+        await asyncio.gather(*self._watchers, return_exceptions=True)
+        await self.internal_auth.drain()
 
     def _get_config(self, instance_id: str) -> InstanceConfig:
         try:
@@ -193,28 +196,28 @@ class InstanceService:
 
     def _environment(self, instance_id: str) -> InstanceEnvironment:
         """为指定 Instance 创建占位符解析上下文，端口与实例令牌在启动时填入"""
-        instance = self._get_config(instance_id)
+        self._get_config(instance_id)
         return InstanceEnvironment(
-            instance.connection,
-            self._gateway_url(instance_id, instance),
-            self.gateway_token,
-            f'http://{self.gateway_host}:{self.gateway_port}',
+            instance_id,
+            self.manager_host,
+            self.manager_port,
+            self.connection_provider(),
         )
 
     def get_environment(self, instance_id: str) -> dict[str, str]:
         """返回实例环境配置的副本，保留原始占位符"""
         return self._get_config(instance_id).env.copy()
 
-    def preview_environment(self, instance_id: str, method: str, args: list[str]) -> str | None:
-        """使用指定实例的上下文预览单个占位符，启动时生成的值返回 None"""
-        return self._environment(instance_id).resolve(method, args)
+    def preview_environment(self, instance_id: str, value: str) -> list[PreviewResult]:
+        """预览完整环境字符串，不生成启动资源"""
+        return self._environment(instance_id).preview(value)
 
     async def replace_environment(self, instance_id: str, env: dict[str, str]) -> None:
         """校验并全量替换指定实例的环境配置，原子写回文件后更新内存，供下次启动使用"""
         async with self._lock:
             if instance_id in self._maintenance:
                 raise InvalidInstanceConfigError('Instance 正在部署或准备，请等待完成')
-            self._environment(instance_id).build(env)
+            self._environment(instance_id).compile(env)
             self._update_config(instance_id, {'env': env.copy()})
 
     def _update_config(self, instance_id: str, changes: dict[str, object]) -> None:
@@ -285,15 +288,16 @@ class InstanceService:
         finally:
             self._maintenance.discard(instance_id)
             self._maintenance_tasks.pop(instance_id, None)
-            self._preparation_tokens.pop(instance_id, None)
+            token = self._preparation_tokens.pop(instance_id, None)
+            if token is not None and self._tokens.get(instance_id) != token:
+                self.internal_auth.revoke(token)
+            await self.internal_auth.drain()
 
     def execution_environment(self, instance_id: str, token: str) -> dict[str, str]:
         """为准备和启动统一分配端口、凭据并解析 Instance 环境"""
         context = self._environment(instance_id)
-        context.port = str(self._port_allocator())
-        context.manager_token = token
         try:
-            return context.build(self._get_config(instance_id).env)
+            return context.build(self._get_config(instance_id).env.copy(), token, self._port_allocator)
         except EnvironmentConfigError as error:
             raise EnvironmentConfigError(f'{instance_id}: {error}') from error
 
@@ -301,20 +305,35 @@ class InstanceService:
         """准备凭据仅在 maintenance 操作期间有效"""
         if instance_id not in self._maintenance:
             raise InvalidInstanceConfigError('Instance 尚未进入准备操作')
-        token = secrets.token_urlsafe(32)
-        environment = self.execution_environment(instance_id, token)
+        token = self.internal_auth.issue_instance(instance_id)
         self._preparation_tokens[instance_id] = token
+        environment = self.execution_environment(instance_id, token)
         return environment
 
-    def authenticate_instance(self, token: str) -> str | None:
-        """仅接受仍在运行的 Instance 凭据，停止或重启即撤销旧凭据"""
-        for instance_id, expected in self._preparation_tokens.items():
-            if secrets.compare_digest(token.encode(), expected.encode()):
-                return instance_id if instance_id in self._maintenance else None
-        for instance_id, expected in list(self._tokens.items()):
-            if secrets.compare_digest(token.encode(), expected.encode()):
-                return instance_id if self.get(instance_id).running else None
-        return None
+    def runtime_secrets(self, instance_id: str) -> tuple[str, ...]:
+        """提供当前运行实际签发的凭据，脱敏不依赖用户选择的变量名"""
+        return tuple(
+            {
+                token
+                for token in (self._preparation_tokens.get(instance_id), self._tokens.get(instance_id))
+                if token is not None
+            }
+        )
+
+    def _revoke_token(self, tokens: dict[str, str], instance_id: str) -> None:
+        """移除运行记录并立即撤销对应凭据"""
+        token = tokens.pop(instance_id, None)
+        if token is not None:
+            self.internal_auth.revoke(token)
+
+    async def _watch_process(self, instance_id: str, process: asyncio.subprocess.Process, token: str) -> None:
+        """自然退出时撤销凭据，不依赖下一次状态查询"""
+        await process.wait()
+        if self._processes.get(instance_id) is process:
+            self._processes.pop(instance_id, None)
+            if self._tokens.get(instance_id) == token:
+                self._revoke_token(self._tokens, instance_id)
+        await self.internal_auth.drain()
 
     async def run_preparation(
         self,
@@ -336,6 +355,7 @@ class InstanceService:
                 environment,
                 log_path,
                 instance.prepare.timeout_seconds,
+                sensitive_values=self.runtime_secrets(instance_id),
             )
         except TimeoutError as error:
             raise InvalidInstanceConfigError(
@@ -347,10 +367,10 @@ class InstanceService:
     async def _prepare_and_start(self, instance_id: str, *, log_path: Path | None = None) -> None:
         """持有 Instance 操作占用权，使用同一份环境准备并启动"""
         instance = self._get_config(instance_id)
-        self._validate_instance(instance_id, instance)
-        token = secrets.token_urlsafe(32)
-        environment = self.execution_environment(instance_id, token)
+        self._instance_directory(instance_id)
+        token = self.internal_auth.issue_instance(instance_id)
         self._preparation_tokens[instance_id] = token
+        environment = self.execution_environment(instance_id, token)
         await self.run_preparation(instance_id, environment, log_path)
         try:
             process = await self.process_client.start(
@@ -362,29 +382,22 @@ class InstanceService:
             raise InvalidInstanceConfigError(f'Instance {instance_id} 无法创建子进程：{error}') from error
         self._processes[instance_id] = process
         self._tokens[instance_id] = token
+        watcher = asyncio.create_task(self._watch_process(instance_id, process, token))
+        self._watchers.add(watcher)
+        watcher.add_done_callback(self._watchers.discard)
 
     async def _stop_unlocked(self, instance_id: str) -> InstanceStatus:
         self._get_config(instance_id)
         process = self._processes.get(instance_id)
         if process is None or process.returncode is not None:
             self._processes.pop(instance_id, None)
-            self._tokens.pop(instance_id, None)
+            self._revoke_token(self._tokens, instance_id)
             raise InstanceNotRunningError(instance_id)
         await self.process_client.stop(process)
         self._processes.pop(instance_id, None)
-        self._tokens.pop(instance_id, None)
+        self._revoke_token(self._tokens, instance_id)
+        await self.internal_auth.drain()
         return self.get(instance_id)
-
-    def _validate_instance(self, instance_id: str, instance: InstanceConfig) -> None:
-        """启动前检查连接及部署目录，配置加载阶段允许这些资源尚未就绪"""
-        connection = self.gateway_config.external.get(instance.connection)
-        if connection is None:
-            raise InvalidInstanceConfigError(
-                f'Instance {instance_id} 引用了不存在的 Gateway 连接 {instance.connection}'
-            )
-        if connection.protocol != 'onebot_v11':
-            raise InvalidInstanceConfigError(f'Instance {instance_id} 当前只支持 OneBot v11 连接')
-        self._instance_directory(instance_id)
 
     @staticmethod
     def _instance_directory(instance_id: str) -> Path:
@@ -396,12 +409,6 @@ class InstanceService:
                 f"Instance {instance_id} 需要 instances/ 下已存在的目录: {directory}"
             )
         return directory
-
-    def _gateway_url(self, instance_id: str, instance: InstanceConfig) -> str:
-        return (
-            f'ws://{self.gateway_host}:{self.gateway_port}/api/gateway/internal/'
-            f'{instance_id}/{instance.connection}/onebot/v11/ws'
-        )
 
     @staticmethod
     def _allocate_port() -> int:

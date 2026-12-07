@@ -18,6 +18,7 @@ from kiribot.models.templates import (
     TemplateConfig,
     TemplateOperation,
     TemplatesConfig,
+    default_instance_environment,
 )
 from kiribot.services.instances import InstanceService, InvalidInstanceConfigError
 
@@ -58,6 +59,7 @@ class TemplateService:
                         'timeout_seconds': 600,
                     },
                     'run': {'command': ['uv', 'run', '--locked', 'python', 'src/main.py']},
+                    'default_env': {'GATEWAY_URL': '{{{gateway_url:onebot_v11,}}}'},
                 }
             }
         }
@@ -95,7 +97,13 @@ class TemplateService:
         self._active.clear()
 
     def list(self) -> dict[str, TemplateConfig]:
-        return self.config.templates
+        """返回模板副本，默认环境由后端合并，未补齐的占位参数保持原文"""
+        result = {}
+        for template_id, template in self.config.templates.items():
+            item = template.model_copy(deep=True)
+            item.default_env = default_instance_environment(template.default_env)
+            result[template_id] = item
+        return result
 
     def get_operation(self, operation_id: str) -> TemplateOperation:
         try:
@@ -250,9 +258,12 @@ class TemplateService:
             instance = InstanceConfig(
                 name=request.name,
                 command=template.run.command.copy(),
-                connection=request.connection,
                 auto_start=request.auto_start,
-                env=request.env.copy(),
+                env=(
+                    request.env.copy()
+                    if request.env is not None
+                    else default_instance_environment(template.default_env)
+                ),
                 prepare=preparation,
                 template_id=request.template_id,
             )
@@ -278,7 +289,12 @@ class TemplateService:
         if not (directory / '.git').exists():
             git_environment = {key: value for key, value in environment.items() if not key.upper().startswith('GIT_')}
             await self.instances.process_client.run(
-                ['git', 'init', '--quiet'], directory, git_environment, log_path, 60
+                ['git', 'init', '--quiet'],
+                directory,
+                git_environment,
+                log_path,
+                60,
+                sensitive_values=self.instances.runtime_secrets(instance_id),
             )
         if run_prepare:
             operation.stage = '运行准备脚本'

@@ -2,15 +2,20 @@
   "instances": {
     "default": {
       "name": "默认实例",
-      "command": ["uv", "run", "--locked", "python", "src/main.py"],
-      "connection": "napcat",
+      "command": [
+        "uv",
+        "run",
+        "--locked",
+        "python",
+        "src/main.py"
+      ],
       "auto_start": true,
       "env": {
-        "GATEWAY_URL": "{{{connection:onebot_v11,napcat,url}}}",
-        "GATEWAY_TOKEN": "{{{connection:onebot_v11,napcat,token}}}",
-        "PORT": "{{{instance:port}}}",
-        "MANAGER_URL": "{{{instance:manager_url}}}",
-        "MANAGER_TOKEN": "{{{instance:manager_token}}}"
+        "HOST": "127.0.0.1",
+        "PORT": "{{{port}}}",
+        "GATEWAY_URL": "{{{gateway_url:onebot_v11,napcat}}}",
+        "MANAGER_URL": "{{{manager_url}}}",
+        "KIRIBOT_INSTANCE_TOKEN": "{{{instance_token}}}"
       }
     }
   }

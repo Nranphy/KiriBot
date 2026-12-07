@@ -9,7 +9,7 @@ function InstanceRow({ item, busy, onAction }) {
     }
   }
   return <div className="record">
-    <div><strong>{item.name}</strong><small>{item.instance_id} · {item.connection}{item.pid && ' · PID ' + item.pid}</small></div>
+    <div><strong>{item.name}</strong><small>{item.instance_id}{item.pid && ' · PID ' + item.pid}</small></div>
     <span className="status"><i className={item.running ? 'on' : ''}/>{item.preparing ? '准备中' : item.running ? '运行中' : '已停止'}</span>
     <div className="actions">
       {(item.running ? ['restart', 'stop'] : ['start', 'prepare']).map(action =>

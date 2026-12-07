@@ -12,6 +12,7 @@ from kiribot.infra.log import configure_logging
 from kiribot.infra.playwright import check_playwright
 from kiribot.services.gateway import get_gateway_service
 from kiribot.services.instances import get_instance_service
+from kiribot.services.internal_auth import get_internal_auth_service
 from kiribot.services.permissions import get_permission_service
 from kiribot.services.templates import get_template_service
 from kiribot.services.users import get_user_recorder, get_user_service
@@ -24,6 +25,7 @@ async def manager_lifespan(app: FastAPI, *, bot_app: FastAPI, settings: Settings
     logger.info('正在检查可选的 Chromium 浏览器文件')
     await check_playwright(settings.playwright_timeout)
     services = (
+        get_internal_auth_service(),
         get_database_client(),
         get_user_service(),
         get_permission_service(),

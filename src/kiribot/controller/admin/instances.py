@@ -1,5 +1,6 @@
 """Instance Web 与 Bot 管理入口"""
 
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -45,10 +46,9 @@ class EnvironmentRequest(InstanceRequest):
 
 
 class PreviewRequest(InstanceRequest):
-    """预览单个占位符所需的实例 ID、方法名和参数"""
+    """预览完整字符串所需的实例 ID 和原始值"""
 
-    method: str
-    args: list[str]
+    value: str
 
 
 @router.post('/instances/env/get')
@@ -82,17 +82,15 @@ async def update_environment(
 async def preview_environment(
     request: PreviewRequest,
     service: Annotated[InstanceService, Depends(get_instance_service)],
-) -> dict[str, str | None]:
-    """预览尚未保存的占位符，对启动时才生成的值返回 generated_at_start 状态"""
+) -> dict[str, list[dict]]:
+    """按文本顺序预览所有片段，动态和敏感值不返回真实内容"""
     try:
-        value = service.preview_environment(request.instance_id, request.method, request.args)
+        value = service.preview_environment(request.instance_id, request.value)
     except InstanceNotFoundError as error:
         raise HTTPException(404, 'Instance 不存在') from error
     except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
         raise HTTPException(422, str(error)) from error
-    if value is None:
-        return {'value': None, 'status': 'generated_at_start'}
-    return {'value': value}
+    return {'parts': [asdict(part) for part in value]}
 
 
 @router.post('/instances/list', response_model=list[InstanceStatus])
@@ -113,23 +111,6 @@ async def get_instance_status(
         raise HTTPException(status_code=404, detail='Instance 不存在') from error
 
 
-@router.post('/instances/start', response_model=InstanceStatus)
-async def start_instance(
-    request: InstanceRequest,
-    service: Annotated[InstanceService, Depends(get_instance_service)],
-) -> InstanceStatus:
-    try:
-        return await service.start_instance(request.instance_id)
-    except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
-        raise HTTPException(422, str(error)) from error
-    except InstanceNotFoundError as error:
-        raise HTTPException(status_code=404, detail='Instance 不存在') from error
-    except OSError as error:
-        raise HTTPException(422, f'Instance 启动失败：{error}') from error
-    except InstanceAlreadyRunningError as error:
-        raise HTTPException(status_code=409, detail='Instance 已经运行') from error
-
-
 @router.post('/instances/stop', response_model=InstanceStatus)
 async def stop_instance(
     request: InstanceRequest,
@@ -137,23 +118,6 @@ async def stop_instance(
 ) -> InstanceStatus:
     try:
         return await service.stop_instance(request.instance_id)
-    except InstanceNotFoundError as error:
-        raise HTTPException(status_code=404, detail='Instance 不存在') from error
-    except InstanceNotRunningError as error:
-        raise HTTPException(status_code=409, detail='Instance 未运行') from error
-
-
-@router.post('/instances/restart', response_model=InstanceStatus)
-async def restart_instance(
-    request: InstanceRequest,
-    service: Annotated[InstanceService, Depends(get_instance_service)],
-) -> InstanceStatus:
-    try:
-        return await service.restart_instance(request.instance_id)
-    except OSError as error:
-        raise HTTPException(422, f'Instance 启动失败：{error}') from error
-    except (EnvironmentConfigError, InvalidInstanceConfigError) as error:
-        raise HTTPException(422, str(error)) from error
     except InstanceNotFoundError as error:
         raise HTTPException(status_code=404, detail='Instance 不存在') from error
     except InstanceNotRunningError as error:

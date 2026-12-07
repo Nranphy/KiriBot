@@ -22,6 +22,7 @@ from kiribot.services.gateway.satori.session import (
     SatoriExternalSession,
     SatoriInternalSession,
 )
+from kiribot.services.internal_auth import InternalAuthService
 
 
 class SatoriGateway:
@@ -31,13 +32,13 @@ class SatoriGateway:
         self,
         registry: ConnectionRegistry,
         config: GatewayConfig,
-        internal_token: str,
+        internal_auth: InternalAuthService,
         timeout: float,
         observation_sink: UserObservationSink | None,
     ) -> None:
         self.registry = registry
         self.config = config
-        self.internal_token = internal_token
+        self.internal_auth = internal_auth
         platforms = {name: config.platform for name, config in config.external.items()}
         self.router = SatoriRouter(registry, observation_sink, platforms)
         self.api = SatoriApiClient(timeout)
@@ -129,15 +130,19 @@ class SatoriGateway:
             connection_name,
             websocket,
             external.connection.ready_payload,
-            self.internal_token,
+            self.internal_auth,
+            client_id,
         )
         subscriber = Subscriber(connection_name, client_id, GatewayProtocol.SATORI, connection)
         try:
             await connection.open()
             await connection.handshake()
+            subscriber.identity = connection.identity
             self.registry.register_subscriber(subscriber)
             while True:
                 payload = await connection.receive()
+                if connection.identity is None or not self.internal_auth.is_active(connection.identity):
+                    break
                 if payload.get('op') != 1:
                     raise ValueError('内部 Satori 客户端仅可发送 PING')
                 await connection.send({'op': 2, 'body': {}})
@@ -151,6 +156,7 @@ class SatoriGateway:
 
     async def proxy_api(
         self,
+        client_id: str,
         connection_name: str,
         api_path: str,
         method: str,
@@ -158,22 +164,14 @@ class SatoriGateway:
         content: bytes,
         query: str = '',
     ) -> ProxyResponse:
-        if not self._authorized(headers):
+        identity = self.internal_auth.authenticate_headers(headers)
+        if identity is None or identity.client_id != client_id:
             return ProxyResponse(401, {})
         config = self.config.external.get(connection_name)
         external = self.registry.get_external(connection_name, GatewayProtocol.SATORI)
         if not isinstance(config, SatoriForwardConfig) or external is None:
             return ProxyResponse(503, {})
         return await self.api.request(str(config.url), config.token, api_path, method, headers, content, query)
-
-    def _authorized(self, headers: dict[str, str]) -> bool:
-        return (
-            next(
-                (value for key, value in headers.items() if key.lower() == 'authorization'),
-                None,
-            )
-            == f'Bearer {self.internal_token}'
-        )
 
     async def close(self) -> None:
         self.started = False

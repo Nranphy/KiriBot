@@ -5,5 +5,5 @@
 | 编号 | 需求 | 状态 |
 | --- | --- | --- |
 | 0001 | [WebUI 初始化与配置管理](0001-WebUI初始化与配置管理.md) | 已确认 |
-| 0002 | [Instance 多 Gateway 连接支持](0002-Instance多Gateway连接支持.md) | 已确认 |
+| 0002 | [Instance 多 Gateway 连接支持](0002-Instance多Gateway连接支持.md) | 实现中 |
 | 0003 | [官方模板列表与 Instance 创建](0003-官方模板列表与Instance创建.md) | 已完成 |

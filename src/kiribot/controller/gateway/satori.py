@@ -31,6 +31,7 @@ async def satori_api(
     gateway: Annotated[GatewayService, Depends(get_gateway_service)],
 ) -> Response:
     result = await gateway.proxy_satori_api(
+        client_id,
         connection_name,
         api_path,
         request.method,

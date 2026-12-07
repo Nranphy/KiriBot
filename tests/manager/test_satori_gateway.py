@@ -15,6 +15,7 @@ from kiribot.services.gateway.registry import ExternalSession, Subscriber
 from kiribot.services.gateway.satori.api_client import SatoriApiClient
 from kiribot.services.gateway.satori.service import SatoriGateway
 from kiribot.services.gateway.satori.session import SatoriExternalSession
+from kiribot.services.internal_auth import InternalAuthService
 
 
 def create_client(online: bool = True) -> tuple[TestClient, GatewayService]:
@@ -30,7 +31,7 @@ def create_client(online: bool = True) -> tuple[TestClient, GatewayService]:
             }
         }
     )
-    gateway = GatewayService(config)
+    gateway = GatewayService(config, internal_auth=InternalAuthService())
     if online:
         connection = SatoriExternalSession(
             "chronocat", "ws://localhost/v1/events", "secret"
@@ -49,13 +50,18 @@ def create_client(online: bool = True) -> tuple[TestClient, GatewayService]:
 
 
 def events() -> str:
-    return "/api/gateway/internal/weather/chronocat/satori/v1/events"
+    return "/api/gateway/internal/instance:weather/chronocat/satori/v1/events"
 
 
 def test_internal_handshake_and_heartbeat() -> None:
     client, gateway = create_client()
     with client, client.websocket_connect(events()) as websocket:
-        websocket.send_json({"op": 3, "body": {"token": gateway.internal_token}})
+        websocket.send_json(
+            {
+                "op": 3,
+                "body": {"token": gateway.internal_auth.issue_instance("weather")},
+            }
+        )
         assert websocket.receive_json()["op"] == 4
         websocket.send_json({"op": 1, "body": {}})
         assert websocket.receive_json() == {"op": 2, "body": {}}
@@ -69,7 +75,7 @@ def test_internal_rejects_offline_external() -> None:
 
 @pytest.mark.asyncio
 async def test_event_broadcast_is_non_blocking_and_isolated() -> None:
-    gateway = GatewayService()
+    gateway = GatewayService(internal_auth=InternalAuthService())
     ready = AsyncMock()
     ready.ready = True
     other = AsyncMock()
@@ -129,4 +135,47 @@ def test_satori_config_rejects_invalid_service_url(url: str) -> None:
                     }
                 }
             }
+        )
+
+
+def test_satori_rejects_identity_mismatch() -> None:
+    client, gateway = create_client()
+    with client, client.websocket_connect(events()) as websocket:
+        websocket.send_json(
+            {"op": 3, "body": {"token": gateway.internal_auth.issue_instance("other")}}
+        )
+        with pytest.raises(WebSocketDisconnect):
+            websocket.receive_json()
+
+
+def test_satori_http_identity_and_revocation() -> None:
+    from kiribot.services.gateway.models import ProxyResponse
+
+    client, gateway = create_client()
+    gateway.satori.api.request = AsyncMock(return_value=ProxyResponse(200, {}, b"{}"))
+    token = gateway.internal_auth.issue_instance("weather")
+    headers = {"Authorization": f"Bearer {token}"}
+    with client:
+        assert (
+            client.post(
+                "/api/gateway/internal/instance:weather/chronocat/satori/v1/message.create",
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/gateway/internal/instance:other/chronocat/satori/v1/message.create",
+                headers=headers,
+            ).status_code
+            == 401
+        )
+        assert client.portal is not None
+        client.portal.call(gateway.internal_auth.revoke, token)
+        assert (
+            client.post(
+                "/api/gateway/internal/instance:weather/chronocat/satori/v1/message.create",
+                headers=headers,
+            ).status_code
+            == 401
         )

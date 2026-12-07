@@ -30,12 +30,14 @@ class ProcessClient:
         environment: Mapping[str, str],
         log_path: Path,
         timeout: float,
+        *,
+        sensitive_values: Sequence[str] = (),
     ) -> None:
         """限时执行命令，记录输出，并在成功、失败或取消后回收进程组"""
         process = await self._spawn(command, working_directory, environment, capture_output=True)
         try:
             async with asyncio.timeout(timeout):
-                await self._record_output(process, environment, log_path)
+                await self._record_output(process, environment, log_path, sensitive_values=sensitive_values)
                 exit_code = await process.wait()
             if exit_code != 0:
                 raise RuntimeError(f'命令执行失败，退出码 {exit_code}')
@@ -101,15 +103,18 @@ class ProcessClient:
         process: asyncio.subprocess.Process,
         environment: Mapping[str, str],
         log_path: Path,
+        *,
+        sensitive_values: Sequence[str] = (),
     ) -> None:
-        """增量解码输出，保留可能跨块的敏感值，避免拆分 UTF-8 字符"""
+        """增量解码输出，保留可能跨块的敏感值，显式凭据与变量名识别共同脱敏"""
         assert process.stdout is not None
         sensitive_values = sorted(
             {
                 value
                 for key, value in environment.items()
                 if value and re.search(r'token|secret|password|key', key, re.IGNORECASE)
-            },
+            }
+            | {value for value in sensitive_values if value},
             key=len,
             reverse=True,
         )

@@ -25,6 +25,7 @@ from kiribot.services.gateway.registry import (
     ExternalSession,
     Subscriber,
 )
+from kiribot.services.internal_auth import InternalAuthService
 
 
 class OneBot11Gateway:
@@ -34,13 +35,13 @@ class OneBot11Gateway:
         self,
         registry: ConnectionRegistry,
         config: GatewayConfig,
-        internal_token: str,
+        internal_auth: InternalAuthService,
         timeout: float,
         observation_sink: UserObservationSink | None,
     ) -> None:
         self.registry = registry
         self.config = config
-        self.internal_token = internal_token
+        self.internal_auth = internal_auth
         platforms = {name: config.platform for name, config in config.external.items()}
         self.router = OneBot11Router(registry, timeout, observation_sink, platforms)
         self.tasks: dict[str, asyncio.Task[None]] = {}
@@ -130,7 +131,8 @@ class OneBot11Gateway:
                 self.registry.mark_external_waiting(name, GatewayProtocol.ONEBOT_V11)
 
     async def serve_internal(self, websocket: WebSocket, client_id: str, connection_name: str) -> None:
-        if not self._authorized(dict(websocket.headers)):
+        identity = self.internal_auth.authenticate_headers(dict(websocket.headers))
+        if identity is None or identity.client_id != client_id:
             await websocket.close(code=1008)
             return
         external = self.registry.get_external(connection_name, GatewayProtocol.ONEBOT_V11)
@@ -142,13 +144,16 @@ class OneBot11Gateway:
             await websocket.close(code=1011)
             return
         connection = OneBot11InternalSession(connection_name, self_id, websocket)
-        subscriber = Subscriber(connection_name, client_id, GatewayProtocol.ONEBOT_V11, connection)
+        subscriber = Subscriber(connection_name, client_id, GatewayProtocol.ONEBOT_V11, connection, identity=identity)
         try:
             await connection.open()
             await connection.handshake()
             self.registry.register_subscriber(subscriber)
             while True:
-                self.router.start_action(connection_name, connection, await connection.receive())
+                payload = await connection.receive()
+                if not self.internal_auth.is_active(identity):
+                    break
+                self.router.start_action(connection_name, connection, payload)
         except WebSocketDisconnect:
             pass
         except ConnectionError, ValueError, TypeError:
@@ -156,15 +161,6 @@ class OneBot11Gateway:
         finally:
             self.registry.remove_subscriber(subscriber)
             await subscriber.close()
-
-    def _authorized(self, headers: dict[str, str]) -> bool:
-        return (
-            next(
-                (value for key, value in headers.items() if key.lower() == 'authorization'),
-                None,
-            )
-            == f'Bearer {self.internal_token}'
-        )
 
     async def close(self) -> None:
         self.started = False

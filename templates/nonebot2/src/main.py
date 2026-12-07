@@ -10,14 +10,14 @@ def initialize_nonebot(settings: InstanceSettings) -> None:
     """初始化 NoneBot2，并注册 OneBot v11 Adapter"""
     nonebot.init(
         _env_file=(),
-        driver="~fastapi+~httpx+~websockets",
+        driver='~fastapi+~httpx+~websockets',
         log_level=settings.log_level,
-        command_start={"/"},
+        command_start={'/'},
         host=settings.host,
         data_dir=settings.data_dir,
         port=settings.port,
         onebot_v11_ws_urls={settings.gateway_url},
-        onebot_v11_access_token=settings.gateway_token,
+        onebot_v11_access_token=settings.kiribot_instance_token,
     )
     nonebot.get_driver().register_adapter(Adapter)
 

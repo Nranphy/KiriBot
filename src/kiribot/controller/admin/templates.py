@@ -6,7 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from kiribot.controller.admin.instances import InstanceRequest
-from kiribot.models.templates import DeployRequest, TemplateConfig, TemplateOperation
+from kiribot.models.templates import (
+    DeployRequest,
+    TemplateConfig,
+    TemplateOperation,
+)
 from kiribot.services.instances import InstanceNotFoundError, InvalidInstanceConfigError
 from kiribot.services.templates import get_template_service
 from kiribot.services.templates.service import TemplateNotFoundError, TemplateService

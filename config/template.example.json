@@ -3,12 +3,32 @@
     "nonebot2": {
       "name": "NoneBot2",
       "description": "预设 NoneBot2 机器人模板",
-      "source": {"type": "preset", "template_name": "nonebot2"},
+      "source": {
+        "type": "preset",
+        "template_name": "nonebot2"
+      },
       "prepare": {
-        "command": ["uv", "run", "--no-project", "python", "scripts/prepare.py"],
+        "command": [
+          "uv",
+          "run",
+          "--no-project",
+          "python",
+          "scripts/prepare.py"
+        ],
         "timeout_seconds": 600
       },
-      "run": {"command": ["uv", "run", "--locked", "python", "src/main.py"]}
+      "run": {
+        "command": [
+          "uv",
+          "run",
+          "--locked",
+          "python",
+          "src/main.py"
+        ]
+      },
+      "default_env": {
+        "GATEWAY_URL": "{{{gateway_url:onebot_v11,}}}"
+      }
     }
   }
 }

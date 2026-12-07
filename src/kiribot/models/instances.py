@@ -26,7 +26,6 @@ class InstanceConfig(BaseModel):
 
     name: str = Field(min_length=1)
     command: list[str] = Field(min_length=1)
-    connection: str = Field(min_length=1)
     auto_start: bool = True
     env: dict[str, str] = Field(default_factory=dict)
     prepare: PreparationConfig = Field(default_factory=PreparationConfig)
@@ -45,8 +44,6 @@ class InstancesConfig(BaseModel):
         for instance_id in self.instances:
             if re.fullmatch(r'[A-Za-z0-9_-]+', instance_id) is None:
                 raise ValueError('Instance ID 仅允许英文、数字、横线和下划线')
-            if instance_id in {'manager', 'internal'}:
-                raise ValueError('Instance ID 不能使用保留名称 manager/internal')
         return self
 
 
@@ -55,7 +52,6 @@ class InstanceStatus(BaseModel):
 
     instance_id: str
     name: str
-    connection: str
     running: bool
     pid: int | None = None
     preparing: bool = False

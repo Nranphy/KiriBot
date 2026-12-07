@@ -1,5 +1,6 @@
 """验证配置文件生成、启动失败边界和共享事务"""
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -9,12 +10,12 @@ from fastapi.testclient import TestClient
 
 from kiribot.clients.database import DatabaseClient, IdentityTable
 from kiribot.controller.app import create_app
-from kiribot.models.gateway import GatewayConfig
 from kiribot.models.instances import InstancesConfig
 from kiribot.models.permissions import PermissionType
 from kiribot.models.users import ChatPlatform, UserObservation
 from kiribot.services.gateway import GatewayService
 from kiribot.services.instances import InstanceService, InvalidInstanceConfigError
+from kiribot.services.internal_auth import InternalAuthService
 from kiribot.services.permissions import PermissionService
 from kiribot.services.users import UserService
 
@@ -67,29 +68,15 @@ async def test_auto_start_continues_and_manual_start_reports_error(
     config = InstancesConfig.model_validate(
         {
             "instances": {
-                "bad_connection": {
-                    "name": "bad",
-                    "command": ["unused"],
-                    "connection": "missing",
-                },
                 "bad_directory": {
                     "name": "bad",
                     "command": ["unused"],
-                    "connection": "qq",
                 },
                 "bad_command": {
                     "name": "bad",
                     "command": ["broken"],
-                    "connection": "qq",
                 },
-                "good": {"name": "good", "command": ["unused"], "connection": "qq"},
-            }
-        }
-    )
-    gateway = GatewayConfig.model_validate(
-        {
-            "external": {
-                "qq": {"protocol": "onebot_v11", "mode": "reverse", "platform": "qq"}
+                "good": {"name": "good", "command": ["unused"]},
             }
         }
     )
@@ -98,6 +85,11 @@ async def test_auto_start_continues_and_manual_start_reports_error(
     process.start.return_value.returncode = None
     child = process.start.return_value
 
+    async def wait():
+        await asyncio.Event().wait()
+
+    child.wait.side_effect = wait
+
     async def start(command, directory, environment):
         if command == ["broken"]:
             raise ValueError("invalid command")
@@ -105,18 +97,17 @@ async def test_auto_start_continues_and_manual_start_reports_error(
 
     process.start.side_effect = start
     service = InstanceService(
-        config, gateway, "token", "127.0.0.1", 8000, process, lambda: 18080
+        config, InternalAuthService(), "127.0.0.1", 8000, process, lambda: 18080
     )
-    assert len(service.list()) == 4
+    assert len(service.list()) == 3
     try:
         await service.start()
         assert service.get("good").running
-        assert not service.get("bad_connection").running
         assert not service.get("bad_directory").running
         assert not service.get("bad_command").running
         assert process.start.await_count == 2
-        with pytest.raises(InvalidInstanceConfigError, match="不存在的 Gateway"):
-            await service.start_instance("bad_connection")
+        with pytest.raises(InvalidInstanceConfigError, match="需要 instances/"):
+            await service.start_instance("bad_directory")
     finally:
         await service.close()
 

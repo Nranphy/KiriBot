@@ -1,7 +1,6 @@
 """Gateway 总生命周期与协议服务协调器"""
 
 import json
-import secrets
 from pathlib import Path
 
 from fastapi import WebSocket
@@ -13,6 +12,7 @@ from kiribot.services.gateway.observation import UserObservationSink
 from kiribot.services.gateway.onebot11 import OneBot11Gateway
 from kiribot.services.gateway.registry import ConnectionRegistry
 from kiribot.services.gateway.satori import SatoriGateway
+from kiribot.services.internal_auth import InternalAuthService
 
 
 class GatewayService:
@@ -24,21 +24,24 @@ class GatewayService:
         request_timeout: float = 30,
         observation_sink: UserObservationSink | None = None,
         config_path: Path | None = None,
+        *,
+        internal_auth: InternalAuthService,
     ) -> None:
         self.config = self._load_config(config_path) if config_path is not None else (config or GatewayConfig())
-        self.internal_token = secrets.token_urlsafe(32)
-        self.registry = ConnectionRegistry()
+        self.internal_auth = internal_auth
+        self.registry = ConnectionRegistry(self.internal_auth)
+        self.internal_auth.subscribe(self.registry.disconnect_run)
         self.onebot11 = OneBot11Gateway(
             self.registry,
             self.config,
-            self.internal_token,
+            self.internal_auth,
             request_timeout,
             observation_sink,
         )
         self.satori = SatoriGateway(
             self.registry,
             self.config,
-            self.internal_token,
+            self.internal_auth,
             request_timeout,
             observation_sink,
         )
@@ -70,8 +73,10 @@ class GatewayService:
         cls,
         path: Path,
         observation_sink: UserObservationSink | None = None,
+        *,
+        internal_auth: InternalAuthService,
     ) -> GatewayService:
-        return cls(observation_sink=observation_sink, config_path=path)
+        return cls(observation_sink=observation_sink, config_path=path, internal_auth=internal_auth)
 
     @property
     def connection_states(self) -> dict[str, ConnectionState]:
@@ -93,6 +98,7 @@ class GatewayService:
 
     async def proxy_satori_api(
         self,
+        client_id: str,
         connection_name: str,
         api_path: str,
         method: str,
@@ -100,7 +106,7 @@ class GatewayService:
         content: bytes,
         query: str = '',
     ) -> ProxyResponse:
-        return await self.satori.proxy_api(connection_name, api_path, method, headers, content, query)
+        return await self.satori.proxy_api(client_id, connection_name, api_path, method, headers, content, query)
 
     async def close(self) -> None:
         await self.onebot11.close()

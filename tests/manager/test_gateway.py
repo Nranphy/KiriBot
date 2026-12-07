@@ -16,6 +16,7 @@ from kiribot.models.gateway import GatewayConfig
 from kiribot.services.gateway import GatewayService, get_gateway_service
 from kiribot.services.gateway.models import ConnectionState, GatewayProtocol
 from kiribot.services.gateway.onebot11.session import OneBot11ForwardSession
+from kiribot.services.internal_auth import InternalAuthService
 
 HEADERS = {"X-Self-ID": "10001", "X-Client-Role": "Universal"}
 
@@ -40,7 +41,9 @@ def create_client(token: str | None = None) -> TestClient:
         }
     )
     app = FastAPI()
-    gateway = GatewayService(config, request_timeout=0.1)
+    gateway = GatewayService(
+        config, internal_auth=InternalAuthService(), request_timeout=0.1
+    )
     app.state.gateway = gateway
     app.dependency_overrides[get_gateway_service] = lambda: gateway
     app.include_router(router, prefix="/api")
@@ -52,28 +55,43 @@ def external(name: str) -> str:
 
 
 def internal(client_id: str, name: str = "napcat-1") -> str:
+    client_id = "manager" if client_id == "manager" else f"instance:{client_id}"
     return f"/api/gateway/internal/{client_id}/{name}/onebot/v11/ws"
 
 
-def internal_headers(client: TestClient) -> dict[str, str]:
+def internal_headers(client: TestClient, subject: str = "instance") -> dict[str, str]:
     app = cast(FastAPI, client.app)
     gateway: GatewayService = app.state.gateway
-    return {"Authorization": f"Bearer {gateway.internal_token}"}
+    token = (
+        gateway.internal_auth.manager_token
+        if subject == "manager"
+        else gateway.internal_auth.issue_instance(subject)
+    )
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_missing_config_and_validation(tmp_path: Path) -> None:
     path = tmp_path / "nested/gateway.json"
-    assert GatewayService.from_config_file(path).config.external == {}
+    assert (
+        GatewayService.from_config_file(
+            path, internal_auth=InternalAuthService()
+        ).config.external
+        == {}
+    )
     assert path.read_text() == "{}"
     entry = {"protocol": "onebot_v11", "mode": "reverse", "platform": "qq"}
     path.write_text(json.dumps({"external": {"manager": entry, "internal": entry}}))
-    assert set(GatewayService.from_config_file(path).config.external) == {
+    assert set(
+        GatewayService.from_config_file(
+            path, internal_auth=InternalAuthService()
+        ).config.external
+    ) == {
         "manager",
         "internal",
     }
     path.write_text(json.dumps({"external": {"bad/name": entry}}))
     with pytest.raises(ValueError, match="gateway.json"):
-        GatewayService.from_config_file(path)
+        GatewayService.from_config_file(path, internal_auth=InternalAuthService())
 
 
 def test_ready_event_and_echo_routing() -> None:
@@ -81,7 +99,9 @@ def test_ready_event_and_echo_routing() -> None:
         headers = internal_headers(client)
         with (
             client.websocket_connect(external("napcat-1"), headers=HEADERS) as upstream,
-            client.websocket_connect(internal("manager"), headers=headers) as manager,
+            client.websocket_connect(
+                internal("manager"), headers=internal_headers(client, "manager")
+            ) as manager,
             client.websocket_connect(internal("instance"), headers=headers) as instance,
         ):
             assert manager.receive_json()["sub_type"] == "connect"
@@ -141,7 +161,7 @@ def test_forward_config_rejects_reverse_external_endpoint() -> None:
         }
     )
     app = FastAPI()
-    gateway = GatewayService(config)
+    gateway = GatewayService(config, internal_auth=InternalAuthService())
     app.state.gateway = gateway
     app.dependency_overrides[get_gateway_service] = lambda: gateway
     app.include_router(router, prefix="/api")
@@ -157,9 +177,7 @@ def test_config_discriminates_protocol_fields() -> None:
     with pytest.raises(ValidationError):
         GatewayConfig.model_validate({"internal_token": "must-not-be-configured"})
     with pytest.raises(ValidationError):
-        GatewayConfig.model_validate(
-            {"external": {"bad": {"protocol": "onebot_v11"}}}
-        )
+        GatewayConfig.model_validate({"external": {"bad": {"protocol": "onebot_v11"}}})
     with pytest.raises(ValidationError):
         GatewayConfig.model_validate(
             {
@@ -216,8 +234,12 @@ def test_config_discriminates_protocol_fields() -> None:
 
 
 def test_internal_token_is_generated_per_gateway() -> None:
-    first = GatewayService().internal_token
-    second = GatewayService().internal_token
+    first = GatewayService(
+        internal_auth=InternalAuthService()
+    ).internal_auth.manager_token
+    second = GatewayService(
+        internal_auth=InternalAuthService()
+    ).internal_auth.manager_token
     assert first != second
     assert len(first) >= 32
 
@@ -265,7 +287,7 @@ async def test_forward_connection_reconnects_and_uses_bearer_token() -> None:
                 }
             }
         )
-        gateway = GatewayService(config)
+        gateway = GatewayService(config, internal_auth=InternalAuthService())
         await gateway.start()
         try:
             async with asyncio.timeout(5):
@@ -282,3 +304,37 @@ async def test_forward_connection_reconnects_and_uses_bearer_token() -> None:
             assert authorization == ["Bearer secret", "Bearer secret"]
         finally:
             await gateway.close()
+
+
+def test_internal_identity_cannot_impersonate_another_client() -> None:
+    with (
+        create_client() as client,
+        client.websocket_connect(external("napcat-1"), headers=HEADERS),
+    ):
+        headers = internal_headers(client, "alice")
+        for target in ("bob", "manager"):
+            with (
+                pytest.raises(WebSocketDisconnect),
+                client.websocket_connect(internal(target), headers=headers),
+            ):
+                pass
+        with client.websocket_connect(internal("alice"), headers=headers) as websocket:
+            assert websocket.receive_json()["sub_type"] == "connect"
+
+
+def test_revoked_token_closes_existing_gateway_session() -> None:
+    with create_client() as client:
+        gateway = cast(FastAPI, client.app).state.gateway
+        token = gateway.internal_auth.issue_instance("alice")
+        with (
+            client.websocket_connect(external("napcat-1"), headers=HEADERS),
+            client.websocket_connect(
+                internal("alice"), headers={"Authorization": f"Bearer {token}"}
+            ) as websocket,
+        ):
+            websocket.receive_json()
+            assert client.portal is not None
+            client.portal.call(gateway.internal_auth.revoke, token)
+            client.portal.call(gateway.internal_auth.drain)
+            with pytest.raises(WebSocketDisconnect):
+                websocket.receive_json()

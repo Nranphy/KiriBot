@@ -50,11 +50,22 @@ class TemplateConfig(BaseModel):
     source: Annotated[PresetSource | LocalSource | GitSource, Field(discriminator='type')]
     prepare: PreparationConfig = Field(default_factory=PreparationConfig)
     run: RunConfig
+    default_env: dict[str, str] = Field(default_factory=dict)
 
 
 class TemplatesConfig(BaseModel):
     model_config = ConfigDict(extra='forbid')
     templates: dict[str, TemplateConfig] = Field(default_factory=dict)
+
+
+def default_instance_environment(template_env: dict[str, str]) -> dict[str, str]:
+    """仅创建时提供预设，用户显式提交的 env 不再合并默认项"""
+    return {
+        'HOST': '127.0.0.1',
+        'PORT': '{{{port}}}',
+        'KIRIBOT_INSTANCE_TOKEN': '{{{instance_token}}}',
+        **template_env,
+    }
 
 
 class DeployRequest(BaseModel):
@@ -64,8 +75,7 @@ class DeployRequest(BaseModel):
     template_id: str = Field(min_length=1)
     instance_id: str = Field(min_length=1)
     name: str = Field(min_length=1)
-    connection: str = Field(min_length=1)
-    env: dict[str, str] = Field(default_factory=dict)
+    env: dict[str, str] | None = None
     auto_start: bool = False
     start: bool = False
     prepare_timeout_seconds: int | None = Field(default=None, gt=0)
@@ -77,7 +87,6 @@ class DeployRequest(BaseModel):
                 self.instance_id: InstanceConfig(
                     name=self.name,
                     command=['placeholder'],
-                    connection=self.connection,
                 )
             }
         )

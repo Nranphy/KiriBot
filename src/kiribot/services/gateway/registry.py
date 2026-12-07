@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import dataclass, field
 
+from kiribot.models.internal_auth import InternalIdentity
 from kiribot.services.gateway.models import (
     ConnectionKey,
     ConnectionState,
@@ -10,6 +11,7 @@ from kiribot.services.gateway.models import (
     SubscriberKey,
 )
 from kiribot.services.gateway.transport import Connection
+from kiribot.services.internal_auth import InternalAuthService
 
 
 @dataclass
@@ -29,6 +31,7 @@ class Subscriber:
     client_id: str
     protocol: GatewayProtocol
     connection: Connection
+    identity: InternalIdentity | None = None
     queue_size: int = 100
     queue: asyncio.Queue[dict] = field(init=False)
     writer_task: asyncio.Task[None] | None = field(default=None, init=False)
@@ -75,7 +78,8 @@ class Subscriber:
 class ConnectionRegistry:
     """保证连接名称、客户端名称与协议类型的一致性"""
 
-    def __init__(self) -> None:
+    def __init__(self, internal_auth: InternalAuthService) -> None:
+        self.internal_auth = internal_auth
         self.external: dict[ConnectionKey, ExternalSession] = {}
         self.subscribers: dict[SubscriberKey, Subscriber] = {}
         self.states: dict[ConnectionKey, ConnectionState] = {}
@@ -114,6 +118,8 @@ class ConnectionRegistry:
         self.states[ConnectionKey(name, protocol)] = ConnectionState.RECONNECTING
 
     def register_subscriber(self, subscriber: Subscriber) -> None:
+        if subscriber.identity is None or not self.internal_auth.is_active(subscriber.identity):
+            raise ValueError('内部运行身份已失效')
         external = self.get_external(subscriber.connection_name, subscriber.protocol)
         if external is None or not external.connection.ready:
             raise ConnectionError('外部连接未就绪')
@@ -136,6 +142,15 @@ class ConnectionRegistry:
             and subscriber.protocol == protocol
             and subscriber.connection.ready
         ]
+
+    async def disconnect_run(self, run_id: str) -> None:
+        """撤销凭据后移除并关闭该运行建立的所有订阅"""
+        clients = [
+            item for item in self.subscribers.values() if item.identity is not None and item.identity.run_id == run_id
+        ]
+        for subscriber in clients:
+            self.remove_subscriber(subscriber)
+        await asyncio.gather(*(item.close(1008) for item in clients), return_exceptions=True)
 
     async def disconnect_subscribers(self, connection_name: str) -> None:
         clients = [subscriber for key, subscriber in self.subscribers.items() if key.connection_name == connection_name]

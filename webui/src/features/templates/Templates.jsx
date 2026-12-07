@@ -8,7 +8,6 @@ export function Templates({ busy, call, run, onDeploy }) {
   const [selected, setSelected] = useState('')
   const [instanceId, setInstanceId] = useState('')
   const [name, setName] = useState('')
-  const [connection, setConnection] = useState('napcat')
   const [env, setEnv] = useState('{}')
   const [timeout, setTimeoutValue] = useState(600)
   const [start, setStart] = useState(false)
@@ -25,17 +24,14 @@ export function Templates({ busy, call, run, onDeploy }) {
   }
   function select(id) {
     setSelected(id)
-    setTimeoutValue(templates[id]?.prepare?.timeout_seconds ?? 600)
+    if (id) {
+      setTimeoutValue(templates[id].prepare.timeout_seconds)
+      setEnv(JSON.stringify(templates[id].default_env, null, 2))
+    } else {
+      setEnv('{}')
+    }
   }
-  function fillEnvironment() {
-    setEnv(JSON.stringify({
-      GATEWAY_URL: `{{{connection:onebot_v11,${connection},url}}}`,
-      GATEWAY_TOKEN: `{{{connection:onebot_v11,${connection},token}}}`,
-      PORT: '{{{instance:port}}}',
-      MANAGER_URL: '{{{instance:manager_url}}}',
-      MANAGER_TOKEN: '{{{instance:manager_token}}}',
-    }, null, 2))
-  }
+
   function submit(event) {
     event.preventDefault()
     let environment
@@ -49,7 +45,7 @@ export function Templates({ busy, call, run, onDeploy }) {
       run(async () => { throw new Error('环境变量格式错误：' + error.message) })
       return
     }
-    onDeploy({ template_id: selected, instance_id: instanceId, name, connection,
+    onDeploy({ template_id: selected, instance_id: instanceId, name,
       env: environment, prepare_timeout_seconds: Number(timeout), start, auto_start: autoStart })
   }
   return <section className="panel template-panel">
@@ -69,11 +65,8 @@ export function Templates({ busy, call, run, onDeploy }) {
         <small>来源 {template.source.template_name || template.source.path}</small>
         <label>Instance ID<input required pattern="[A-Za-z0-9_-]+" value={instanceId} onChange={e => setInstanceId(e.target.value)}/></label>
         <label>名称<input required value={name} onChange={e => setName(e.target.value)}/></label>
-        <label>Gateway 连接名<input required value={connection} onChange={e => setConnection(e.target.value)}/></label>
         <label>准备超时（秒）<input required type="number" min="1" step="1" value={timeout} onChange={e => setTimeoutValue(e.target.value)}/></label>
         <label>环境变量（JSON）<textarea rows="9" value={env} onChange={e => setEnv(e.target.value)} spellCheck={false}/></label>
-        {template.source.type === 'preset' && template.source.template_name === 'nonebot2' &&
-          <Button onClick={fillEnvironment}>填入 NoneBot2 连接环境变量</Button>}
         <label className="check-option"><input type="checkbox" checked={start} onChange={e => setStart(e.target.checked)}/>部署后启动</label>
         <label className="check-option"><input type="checkbox" checked={autoStart} onChange={e => setAutoStart(e.target.checked)}/>随 Manager 自动启动</label>
         <Button primary type="submit" disabled={busy}>部署 Instance</Button>
